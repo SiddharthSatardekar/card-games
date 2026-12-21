@@ -60,9 +60,10 @@ async function join(code) {
   }
   // Camera and mic are required to sit at the table.
   $('lobbyError').textContent = '';
+  $('permHelp').classList.add('hidden');
   const mediaError = await rtc.acquire();
   if (mediaError) {
-    $('lobbyError').textContent = mediaError;
+    showPermissionHelp(mediaError);
     return;
   }
   localStorage.setItem('ct-name', name);
@@ -557,11 +558,11 @@ const rtc = (() => {
     toast(msg);
   }
 
-  // Ask for camera + mic. Returns an error message, or null when both are on.
+  // Ask for camera + mic. Returns { text, help } on failure, or null when both are on.
   async function acquire() {
     if (micTrack && camTrack && micTrack.readyState === 'live' && camTrack.readyState === 'live') return null;
-    if (!window.RTCPeerConnection) return 'This browser does not support video calls. Please use Chrome, Safari, Edge or Firefox.';
-    if (!navigator.mediaDevices?.getUserMedia) return 'Camera and mic need a secure (https) link.';
+    if (isInAppBrowser() && !navigator.mediaDevices?.getUserMedia) return { text: 'Camera and mic do not work inside this app.', help: 'inapp' };
+    if (!window.RTCPeerConnection || !navigator.mediaDevices?.getUserMedia) return { text: 'This browser cannot do video calls.', help: 'unsupported' };
     try {
       const s = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
@@ -572,7 +573,7 @@ const rtc = (() => {
       if (!micTrack || !camTrack) {
         s.getTracks().forEach((t) => t.stop());
         micTrack = camTrack = null;
-        return 'Both a camera and a microphone are needed to play.';
+        return { text: 'Both a camera and a microphone are needed to play.', help: 'missing' };
       }
       localStream = new MediaStream([camTrack]);
       micTrack.onended = () => { showProblem('Your microphone stopped. Reload the page to reconnect.'); announceMedia(); };
@@ -582,10 +583,15 @@ const rtc = (() => {
       return null;
     } catch (e) {
       micTrack = camTrack = null;
-      if (e.name === 'NotAllowedError') return 'Camera and microphone access was blocked. Allow both in your browser (the icon in the address bar), then try again.';
-      if (e.name === 'NotFoundError') return 'No camera or microphone found. Both are needed to play.';
-      if (e.name === 'NotReadableError') return 'Your camera or mic is being used by another app. Close it and try again.';
-      return 'Could not turn on your camera and microphone. Please try again.';
+      if (e.name === 'NotAllowedError' || e.name === 'SecurityError') {
+        // Chrome says "Permission denied by system" when the computer's own settings block the browser.
+        if (/system/i.test(e.message || '')) return { text: 'Your computer is blocking this browser from using the camera and mic.', help: 'system' };
+        if (isInAppBrowser()) return { text: 'Camera and mic do not work inside this app.', help: 'inapp' };
+        return { text: 'Camera and microphone are blocked for this site.', help: 'blocked' };
+      }
+      if (e.name === 'NotFoundError' || e.name === 'OverconstrainedError') return { text: 'No camera or microphone found. Both are needed to play.', help: 'missing' };
+      if (e.name === 'NotReadableError' || e.name === 'AbortError') return { text: 'Your camera or mic is being used by another app (like Zoom, Meet or FaceTime).', help: 'busy' };
+      return { text: 'Could not turn on your camera and microphone.', help: 'blocked' };
     }
   }
 
@@ -616,6 +622,93 @@ const rtc = (() => {
       return camTrack ? localStream : null;
     },
   };
+})();
+
+// ---------- Camera / mic permission help ----------
+// Browsers only show the "Allow camera and microphone?" popup once. If it was
+// blocked or dismissed, the site cannot ask again: the player must allow it in
+// the browser's own settings. These steps show them where.
+function isInAppBrowser() {
+  return /FBAN|FBAV|Instagram|Line\/|Snapchat|TikTok|musical_ly|LinkedInApp|Twitter|; wv\)/i.test(navigator.userAgent);
+}
+
+function detectDevice() {
+  const ua = navigator.userAgent;
+  const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const android = /Android/.test(ua);
+  const browser = /Edg\//.test(ua) ? 'edge' : /Firefox|FxiOS/.test(ua) ? 'firefox' : /CriOS|Chrome/.test(ua) ? 'chrome' : /Safari/.test(ua) ? 'safari' : 'other';
+  const os = ios ? 'ios' : android ? 'android' : /Mac/.test(ua) ? 'mac' : /Windows/.test(ua) ? 'windows' : 'other';
+  return { os, browser };
+}
+
+function permissionSteps(help) {
+  const { os, browser } = detectDevice();
+  if (help === 'inapp') {
+    return [
+      'You opened the link inside another app (like Instagram, WhatsApp or Facebook).',
+      os === 'ios' ? 'Tap ••• or the share icon, then choose <b>Open in Safari</b>.' : 'Tap ⋮ (top right), then choose <b>Open in Chrome</b> or <b>Open in browser</b>.',
+      'Join the table from there.',
+    ];
+  }
+  if (help === 'unsupported') return ['Open this link in <b>Chrome</b>, <b>Safari</b>, <b>Edge</b> or <b>Firefox</b>.'];
+  if (help === 'busy') return ['Close other apps that use the camera (Zoom, Google Meet, FaceTime, Teams…) or other tabs on a video call.', 'Then press <b>Try again</b>.'];
+  if (help === 'missing') return ['Plug in or turn on a camera and microphone, or switch to a phone or laptop that has them.', 'Then press <b>Try again</b>.'];
+  if (help === 'system') {
+    if (os === 'mac') return ['Open <b>System Settings → Privacy &amp; Security → Camera</b> and turn on your browser.', 'Do the same under <b>Microphone</b>.', 'Quit the browser completely (⌘Q), open it again and come back to this link.'];
+    if (os === 'windows') return ['Open <b>Settings → Privacy &amp; security → Camera</b> and turn on <b>Let desktop apps access your camera</b>.', 'Do the same under <b>Microphone</b>.', 'Restart the browser and come back to this link.'];
+  }
+  // help === 'blocked' (or 'system' on phones)
+  if (os === 'ios' && browser === 'safari') return [
+    'Tap <b>aA</b> (or the page icon) in the address bar → <b>Website Settings</b>.',
+    'Set <b>Camera</b> and <b>Microphone</b> to <b>Allow</b> (or Ask).',
+    'Press <b>Reload page</b> below, then join again.',
+    'Still blocked? Open the iPhone <b>Settings app → Apps → Safari</b> and set Camera and Microphone to Allow.',
+  ];
+  if (os === 'ios') return [
+    `Open the iPhone <b>Settings app</b>, find <b>${browser === 'chrome' ? 'Chrome' : browser === 'firefox' ? 'Firefox' : 'your browser'}</b> in the app list.`,
+    'Turn on <b>Camera</b> and <b>Microphone</b>.',
+    'Come back here, press <b>Reload page</b>, then join again.',
+  ];
+  if (os === 'android') return [
+    'Tap the icon to the left of the web address (🔒 or ⚙).',
+    'Tap <b>Permissions</b> (or Site settings) and turn on <b>Camera</b> and <b>Microphone</b>.',
+    'Press <b>Reload page</b> below, then join again.',
+    'Still blocked? Open the phone <b>Settings → Apps → Chrome → Permissions</b> and allow Camera and Microphone.',
+  ];
+  if (browser === 'safari') return [
+    'In the menu bar, click <b>Safari → Settings for this website…</b>',
+    'Set <b>Camera</b> and <b>Microphone</b> to <b>Allow</b>.',
+    'Press <b>Reload page</b> below, then join again.',
+  ];
+  if (browser === 'firefox') return [
+    'Click the crossed-out camera / mic icon in the address bar.',
+    'Remove the <b>Blocked</b> entries for Camera and Microphone.',
+    'Press <b>Reload page</b> below, then join again and click <b>Allow</b>.',
+  ];
+  return [
+    'Click the icon at the left of the address bar (🔒 or the sliders icon).',
+    'Turn on <b>Camera</b> and <b>Microphone</b> (or open Site settings and set both to <b>Allow</b>).',
+    'Press <b>Reload page</b> below, then join again.',
+  ];
+}
+
+function showPermissionHelp({ text, help }) {
+  $('lobbyError').textContent = text;
+  $('permSteps').innerHTML = permissionSteps(help).map((x) => `<li>${x}</li>`).join('');
+  $('permHelp').classList.remove('hidden');
+}
+
+$('permRetryBtn').onclick = () => ($('codeInput').value.trim() ? $('joinBtn') : $('createBtn')).click();
+$('permReloadBtn').onclick = () => location.reload();
+
+// Tell players up front if the browser has already blocked the camera or mic.
+(async () => {
+  try {
+    const [cam, mic] = await Promise.all(['camera', 'microphone'].map((name) => navigator.permissions.query({ name })));
+    if (cam.state === 'denied' || mic.state === 'denied') showPermissionHelp({ text: 'Camera or microphone is blocked for this site, so the browser will not ask again.', help: 'blocked' });
+  } catch {
+    /* some browsers can't report this; we find out when the player joins */
+  }
 })();
 
 // Refreshed the page while in a room? Jump straight back in.

@@ -69,6 +69,10 @@ input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1p
 .lobby-card input { padding: 12px; font-size: 16px; color: var(--text); }
 .code-input { text-transform: uppercase; letter-spacing: 4px; text-align: center; }
 .suit.red { color: var(--red); }
+.perm-help { background: #2a1a10; border: 1px solid #7a4a1a; border-radius: 10px; padding: 12px; font-size: 14px; }
+.perm-help p { margin: 0 0 8px; }
+.perm-help ol { margin: 0 0 10px; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.perm-help .row button { flex: 1; }
 .or { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; }
 .or::before, .or::after { content: ''; flex: 1; height: 1px; background: var(--line); }
 
