@@ -1,0 +1,650 @@
+/* global io */
+const $ = (id) => document.getElementById(id);
+const socket = io();
+
+let state = null;
+let selected = new Set();
+let joined = null; // { code, name } once in a room
+
+const SUIT_SYMBOL = { S: '♠', H: '♥', D: '♦', C: '♣' };
+const RANK_ORDER = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'JK'];
+const SUIT_ORDER = ['S', 'H', 'C', 'D', 'R', 'B'];
+
+// ---------- Helpers ----------
+function toast(msg, kind = 'error') {
+  const t = $('toast');
+  t.textContent = msg;
+  t.className = `toast ${kind}`;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => t.classList.add('hidden'), 2800);
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function cardEl(c) {
+  const el = document.createElement('div');
+  if (c.rank === 'JK') {
+    el.className = `card joker ${c.suit === 'R' ? 'red' : ''}`;
+    el.innerHTML = `<div class="corner tl">J<small>★</small></div><div class="pip">🃏</div><div class="corner br">J<small>★</small></div>`;
+  } else {
+    const red = c.suit === 'H' || c.suit === 'D';
+    const s = SUIT_SYMBOL[c.suit];
+    el.className = `card ${red ? 'red' : ''}`;
+    el.innerHTML = `<div class="corner tl">${c.rank}<small>${s}</small></div><div class="pip">${s}</div><div class="corner br">${c.rank}<small>${s}</small></div>`;
+  }
+  el.dataset.id = c.id;
+  return el;
+}
+
+function playerById(id) {
+  return state?.players.find((p) => p.id === id);
+}
+
+// ---------- Lobby ----------
+const params = new URLSearchParams(location.search);
+$('nameInput').value = sessionStorage.getItem('ct-name') || localStorage.getItem('ct-name') || '';
+if (params.get('room')) {
+  $('codeInput').value = params.get('room').toUpperCase();
+  $('createBtn').classList.remove('primary');
+  $('joinBtn').classList.add('primary');
+}
+
+function join(code) {
+  const name = $('nameInput').value.trim();
+  if (!name) {
+    $('lobbyError').textContent = 'Please enter your name first.';
+    $('nameInput').focus();
+    return;
+  }
+  localStorage.setItem('ct-name', name);
+  sessionStorage.setItem('ct-name', name);
+  const storedFor = code ? sessionStorage.getItem(`ct-player-${code}`) : null;
+  socket.emit('join', { code, name, playerId: storedFor }, (res) => {
+    if (res.error) {
+      $('lobbyError').textContent = res.error;
+      return;
+    }
+    sessionStorage.setItem(`ct-player-${res.code}`, res.playerId);
+    joined = { code: res.code, name };
+    history.replaceState(null, '', `?room=${res.code}`);
+    $('lobby').classList.add('hidden');
+    $('game').classList.remove('hidden');
+    rtc.start();
+  });
+}
+
+// Refreshed the page while in a room? Jump straight back in.
+if (params.get('room') && sessionStorage.getItem(`ct-player-${params.get('room').toUpperCase()}`) && $('nameInput').value) {
+  join(params.get('room').toUpperCase());
+}
+
+$('createBtn').onclick = () => join(null);
+$('joinBtn').onclick = () => {
+  const code = $('codeInput').value.trim().toUpperCase();
+  if (!code) return ($('lobbyError').textContent = 'Enter the room code your friend shared.');
+  join(code);
+};
+$('codeInput').addEventListener('keydown', (e) => e.key === 'Enter' && $('joinBtn').click());
+$('nameInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') ($('codeInput').value ? $('joinBtn') : $('createBtn')).click();
+});
+
+// Rejoin automatically if the connection drops and comes back
+socket.on('connect', () => {
+  if (!joined) return;
+  rtc.reset();
+  socket.emit('join', { code: joined.code, name: joined.name, playerId: sessionStorage.getItem(`ct-player-${joined.code}`) }, (res) => {
+    if (res.error) {
+      toast(res.error);
+      return;
+    }
+    rtc.hello();
+    rtc.announceMedia();
+  });
+});
+
+socket.on('error-msg', (m) => toast(m));
+socket.on('kicked', () => {
+  alert('The host removed you from the table.');
+  leave();
+});
+
+// ---------- Game state ----------
+socket.on('state', (s) => {
+  state = s;
+  // drop selections for cards no longer in hand
+  const ids = new Set(s.hand.map((c) => c.id));
+  for (const id of [...selected]) if (!ids.has(id)) selected.delete(id);
+  render();
+});
+
+function render() {
+  if (!state) return;
+  const amHost = state.hostId === state.you;
+  const myTurn = !state.turnId || state.turnId === state.you;
+
+  $('roomCode').textContent = state.code;
+  $('deckCount').textContent = state.deckCount;
+  $('tableCount').textContent = state.tableCount;
+  $('handCount').textContent = state.hand.length;
+  $('deckPile').classList.toggle('empty', state.deckCount === 0);
+  $('drawBtn').disabled = state.deckCount === 0 || !myTurn;
+  $('takeTableBtn').disabled = state.tableCount === 0 || !myTurn;
+
+  // Turn banner
+  const banner = $('turnBanner');
+  if (state.turnId) {
+    const tp = playerById(state.turnId);
+    banner.classList.remove('hidden');
+    banner.classList.toggle('mine', state.turnId === state.you);
+    banner.textContent = state.turnId === state.you ? "⭐ It's your turn!" : `${tp ? tp.name : '?'}'s turn`;
+  } else banner.classList.add('hidden');
+  $('endTurnBtn').classList.toggle('hidden', !state.turnId || (state.turnId !== state.you && !amHost));
+  $('endTurnBtn').textContent = state.turnId === state.you ? 'End my turn' : 'Skip turn';
+
+  // Host panel
+  $('hostPanel').classList.toggle('hidden', !amHost);
+  if (amHost) {
+    $('turnModeCheck').checked = state.settings.turnMode;
+    if (document.activeElement !== $('decksSelect')) $('decksSelect').value = state.settings.decks;
+    if (document.activeElement !== $('jokersCheck')) $('jokersCheck').checked = state.settings.jokers;
+  }
+
+  renderSeats(amHost);
+  renderTable();
+  renderHand();
+  renderGiveSelect();
+  renderLog();
+
+  const me = playerById(state.you);
+  $('revealBtn').textContent = me?.revealed ? 'Hide my hand' : 'Show my hand';
+}
+
+// Seats are keyed DOM nodes so video elements survive re-renders.
+const seatNodes = new Map();
+function renderSeats(amHost) {
+  const container = $('seats');
+  const seen = new Set();
+  state.players.forEach((p, idx) => {
+    seen.add(p.id);
+    let node = seatNodes.get(p.id);
+    if (!node) {
+      node = document.createElement('div');
+      node.className = 'seat';
+      node.innerHTML = `
+        <div class="video-box">
+          <div class="avatar"></div>
+          <video autoplay playsinline muted class="hidden"></video>
+          <div class="badges"><span class="badge left"></span><span class="badge right"></span></div>
+        </div>
+        <div class="info"><span class="name"></span><span class="count"></span></div>
+        <div class="revealed"></div>
+        <div class="host-tools"></div>`;
+      seatNodes.set(p.id, node);
+    }
+    if (container.children[idx] !== node) container.insertBefore(node, container.children[idx] || null);
+
+    const isMe = p.id === state.you;
+    node.classList.toggle('turn', state.turnId === p.id);
+    node.classList.toggle('offline', !p.connected);
+    node.querySelector('.avatar').textContent = (p.name[0] || '?').toUpperCase();
+    node.querySelector('.name').textContent = `${p.id === state.hostId ? '👑 ' : ''}${p.name}${isMe ? ' (you)' : ''}`;
+    node.querySelector('.count').textContent = p.connected ? `🂠 ${p.cardCount}` : 'offline';
+    node.querySelector('.badge.left').textContent = p.media.mic ? '🎤' : '🔇';
+    node.querySelector('.badge.right').textContent = state.turnId === p.id ? '⭐ turn' : '';
+    node.querySelector('.badge.right').classList.toggle('hidden', state.turnId !== p.id);
+
+    // Video
+    const video = node.querySelector('video');
+    const stream = isMe ? rtc.localVideoStream() : rtc.streamFor(p.socketId);
+    const showVideo = p.media.cam && stream && stream.getVideoTracks().length > 0;
+    if (showVideo && video.srcObject !== stream) video.srcObject = stream;
+    video.classList.toggle('hidden', !showVideo);
+    video.classList.toggle('mirror', isMe);
+
+    // Revealed hand
+    const rev = node.querySelector('.revealed');
+    rev.innerHTML = '';
+    if (p.revealed) p.revealed.forEach((c) => rev.appendChild(cardEl(c)));
+
+    // Host tools
+    const tools = node.querySelector('.host-tools');
+    tools.innerHTML = '';
+    if (amHost) {
+      const add = (label, title, fn) => {
+        const b = document.createElement('button');
+        b.textContent = label;
+        b.title = title;
+        b.onclick = fn;
+        tools.appendChild(b);
+      };
+      add('◀', 'Move seat left', () => socket.emit('move-seat', { playerId: p.id, dir: -1 }));
+      add('▶', 'Move seat right', () => socket.emit('move-seat', { playerId: p.id, dir: 1 }));
+      if (state.settings.turnMode) add('⭐', 'Give turn', () => socket.emit('set-turn', { playerId: p.id }));
+      if (!isMe) {
+        add('👑', 'Make host', () => confirm(`Make ${p.name} the host?`) && socket.emit('make-host', { playerId: p.id }));
+        add('✕', 'Remove player', () => confirm(`Remove ${p.name} from the table?`) && socket.emit('kick', { playerId: p.id }));
+      }
+    }
+  });
+  for (const [id, node] of seatNodes) {
+    if (!seen.has(id)) {
+      node.remove();
+      seatNodes.delete(id);
+    }
+  }
+}
+
+function renderTable() {
+  const pile = $('tablePile');
+  pile.innerHTML = '';
+  const shown = state.table.slice(-8);
+  if (!shown.length) {
+    pile.innerHTML = '<div class="empty"></div>';
+    return;
+  }
+  const step = 26;
+  const width = (shown.length - 1) * step + parseInt(getComputedStyle(document.documentElement).getPropertyValue('--card-w'));
+  shown.forEach((t, i) => {
+    const el = cardEl(t.card);
+    el.style.left = `calc(50% - ${width / 2}px + ${i * step}px)`;
+    el.title = `Played by ${t.by}`;
+    pile.appendChild(el);
+  });
+  const by = document.createElement('div');
+  by.className = 'by';
+  by.style.left = '50%';
+  by.style.transform = 'translateX(-50%)';
+  by.textContent = `last: ${shown[shown.length - 1].by}`;
+  pile.appendChild(by);
+}
+
+let dragId = null;
+function renderHand() {
+  const hand = $('hand');
+  hand.innerHTML = '';
+  if (!state.hand.length) {
+    hand.innerHTML = '<span class="empty-msg">No cards yet. Wait for the host to deal, or draw from the deck.</span>';
+  }
+  state.hand.forEach((c) => {
+    const el = cardEl(c);
+    el.classList.toggle('selected', selected.has(c.id));
+    el.draggable = true;
+    el.onclick = () => {
+      selected.has(c.id) ? selected.delete(c.id) : selected.add(c.id);
+      el.classList.toggle('selected');
+      updateHandButtons();
+    };
+    el.addEventListener('dragstart', (e) => {
+      dragId = c.id;
+      el.classList.add('dragging');
+      e.dataTransfer.effectAllowed = 'move';
+    });
+    el.addEventListener('dragend', () => {
+      dragId = null;
+      el.classList.remove('dragging');
+      hand.querySelectorAll('.drop-before').forEach((n) => n.classList.remove('drop-before'));
+    });
+    el.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      hand.querySelectorAll('.drop-before').forEach((n) => n.classList.remove('drop-before'));
+      if (dragId && dragId !== c.id) el.classList.add('drop-before');
+    });
+    el.addEventListener('drop', (e) => {
+      e.preventDefault();
+      if (!dragId || dragId === c.id) return;
+      const ids = state.hand.map((x) => x.id).filter((id) => id !== dragId);
+      ids.splice(ids.indexOf(c.id), 0, dragId);
+      reorder(ids);
+    });
+    hand.appendChild(el);
+  });
+  updateHandButtons();
+}
+
+function reorder(ids) {
+  const byId = new Map(state.hand.map((c) => [c.id, c]));
+  state.hand = ids.map((id) => byId.get(id));
+  renderHand();
+  socket.emit('reorder-hand', { cardIds: ids });
+}
+
+function updateHandButtons() {
+  const has = selected.size > 0;
+  const myTurn = !state.turnId || state.turnId === state.you;
+  $('playBtn').disabled = !has || !myTurn;
+  $('giveSelect').disabled = !has;
+  $('toDeckBtn').disabled = !has;
+  $('playBtn').textContent = has ? `Play ${selected.size} to table` : 'Play to table';
+}
+
+function renderGiveSelect() {
+  const sel = $('giveSelect');
+  sel.innerHTML = '<option value="">Pass to…</option>';
+  state.players
+    .filter((p) => p.id !== state.you && p.connected)
+    .forEach((p) => {
+      const o = document.createElement('option');
+      o.value = p.id;
+      o.textContent = p.name;
+      sel.appendChild(o);
+    });
+}
+
+function renderLog() {
+  const log = $('activityLog');
+  const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 30;
+  log.innerHTML = state.log
+    .map((l) => `<div>${new Date(l.t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${escapeHtml(l.text)}</div>`)
+    .join('');
+  if (atBottom) log.scrollTop = log.scrollHeight;
+}
+
+// ---------- Actions ----------
+$('drawBtn').onclick = () => socket.emit('draw');
+$('deckPile').onclick = () => !$('drawBtn').disabled && socket.emit('draw');
+$('takeTableBtn').onclick = () => socket.emit('take-table');
+$('playBtn').onclick = () => {
+  socket.emit('play', { cardIds: orderedSelection() });
+  selected.clear();
+};
+$('giveSelect').onchange = (e) => {
+  const to = e.target.value;
+  if (!to) return;
+  const p = playerById(to);
+  if (confirm(`Pass ${selected.size} card(s) to ${p.name}?`)) {
+    socket.emit('give', { cardIds: orderedSelection(), to });
+    selected.clear();
+  }
+  e.target.value = '';
+};
+$('toDeckBtn').onclick = () => {
+  socket.emit('return-to-deck', { cardIds: orderedSelection() });
+  selected.clear();
+};
+$('sortBtn').onclick = () => {
+  const sorted = [...state.hand].sort(
+    (a, b) => SUIT_ORDER.indexOf(a.suit) - SUIT_ORDER.indexOf(b.suit) || RANK_ORDER.indexOf(a.rank) - RANK_ORDER.indexOf(b.rank)
+  );
+  reorder(sorted.map((c) => c.id));
+};
+$('revealBtn').onclick = () => {
+  const me = playerById(state.you);
+  socket.emit('reveal', { on: !me?.revealed });
+};
+$('endTurnBtn').onclick = () => socket.emit('end-turn');
+
+function orderedSelection() {
+  return state.hand.filter((c) => selected.has(c.id)).map((c) => c.id);
+}
+
+// Host
+$('newGameBtn').onclick = () => {
+  if (state.players.some((p) => p.cardCount > 0) && !confirm('Collect everyone\'s cards and start with a fresh shuffled deck?')) return;
+  socket.emit('shuffle', { decks: $('decksSelect').value, jokers: $('jokersCheck').checked });
+};
+$('dealBtn').onclick = () => socket.emit('deal', { count: $('dealCount').value });
+$('dealAllBtn').onclick = () => socket.emit('deal', { count: 0 });
+$('reshuffleBtn').onclick = () => socket.emit('reshuffle-deck');
+$('tableToDeckBtn').onclick = () => socket.emit('table-to-deck');
+$('turnModeCheck').onchange = (e) => socket.emit('settings', { turnMode: e.target.checked });
+
+// Top bar
+$('copyLinkBtn').onclick = async () => {
+  const link = `${location.origin}${location.pathname}?room=${state.code}`;
+  try {
+    await navigator.clipboard.writeText(link);
+    toast('Invite link copied. Send it to your friends!', 'info');
+  } catch {
+    prompt('Copy this link:', link);
+  }
+};
+$('leaveBtn').onclick = () => confirm('Leave the table? Your cards go back to the deck.') && leave();
+
+function leave() {
+  socket.emit('leave');
+  if (joined) sessionStorage.removeItem(`ct-player-${joined.code}`);
+  joined = null;
+  rtc.stopAll();
+  location.href = location.pathname;
+}
+
+// Chat
+$('chatForm').onsubmit = (e) => {
+  e.preventDefault();
+  const text = $('chatInput').value.trim();
+  if (!text) return;
+  socket.emit('chat', { text });
+  $('chatInput').value = '';
+};
+socket.on('chat', ({ name, text }) => {
+  const log = $('chatLog');
+  const div = document.createElement('div');
+  div.className = 'msg';
+  div.innerHTML = `<b>${escapeHtml(name)}:</b> ${escapeHtml(text)}`;
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+});
+
+// ---------- Voice & video (WebRTC mesh) ----------
+const rtc = (() => {
+  let iceServers = [{ urls: 'stun:stun.l.google.com:19302' }];
+  const peers = new Map(); // socketId -> { pc, stream, audio, pending: [] }
+  window.__peers = peers; // handy for debugging in the browser console
+  let micTrack = null;
+  let camTrack = null;
+  let localStream = new MediaStream();
+  let started = false;
+
+  fetch('/config')
+    .then((r) => r.json())
+    .then((c) => (iceServers = c.iceServers))
+    .catch(() => {});
+
+  function send(to, data) {
+    socket.emit('rtc-signal', { to, data });
+  }
+
+  function attachLocalTracks(pc) {
+    for (const t of pc.getTransceivers()) {
+      const kind = t.receiver.track.kind;
+      t.direction = 'sendrecv';
+      const track = kind === 'audio' ? micTrack : camTrack;
+      t.sender.replaceTrack(track).catch(() => {});
+    }
+  }
+
+  function createPeer(id, initiator) {
+    closePeer(id);
+    const pc = new RTCPeerConnection({ iceServers });
+    const peer = { pc, stream: new MediaStream(), audio: document.createElement('audio'), pending: [] };
+    peer.audio.autoplay = true;
+    peer.audio.playsInline = true;
+    $('audioSink').appendChild(peer.audio);
+    peers.set(id, peer);
+
+    pc.onicecandidate = (e) => e.candidate && send(id, { candidate: e.candidate });
+    pc.ontrack = (e) => {
+      peer.stream.addTrack(e.track);
+      if (e.track.kind === 'audio') {
+        peer.audio.srcObject = new MediaStream([e.track]);
+        peer.audio.play().catch(() => {});
+      }
+      render();
+    };
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'failed') {
+        // try again from our side
+        if (initiator) restart(id);
+      }
+    };
+
+    if (initiator) {
+      pc.addTransceiver('audio', { direction: 'sendrecv' });
+      pc.addTransceiver('video', { direction: 'sendrecv' });
+      attachLocalTracks(pc);
+      pc.createOffer()
+        .then((o) => pc.setLocalDescription(o))
+        .then(() => send(id, { sdp: pc.localDescription }))
+        .catch(console.error);
+    }
+    return peer;
+  }
+
+  function restart(id) {
+    setTimeout(() => {
+      if (peers.has(id)) createPeer(id, true);
+    }, 1000);
+  }
+
+  function closePeer(id) {
+    const p = peers.get(id);
+    if (!p) return;
+    p.pc.close();
+    p.audio.remove();
+    peers.delete(id);
+  }
+
+  socket.on('rtc-peers', ({ peers: list }) => {
+    list.forEach((id) => createPeer(id, true));
+  });
+
+  socket.on('rtc-signal', async ({ from, data }) => {
+    try {
+      if (data.sdp) {
+        if (data.sdp.type === 'offer') {
+          const existing = peers.get(from);
+          const collision = existing && existing.pc.signalingState === 'have-local-offer';
+          // On simultaneous offers the side with the "smaller" id wins.
+          if (collision && socket.id < from) return;
+          // We never renegotiate (tracks are swapped with replaceTrack), so any
+          // incoming offer means a fresh connection.
+          const peer = createPeer(from, false);
+          await peer.pc.setRemoteDescription(data.sdp);
+          attachLocalTracks(peer.pc);
+          await peer.pc.setLocalDescription(await peer.pc.createAnswer());
+          send(from, { sdp: peer.pc.localDescription });
+          flush(peer);
+        } else {
+          const peer = peers.get(from);
+          if (!peer) return;
+          await peer.pc.setRemoteDescription(data.sdp);
+          flush(peer);
+        }
+      } else if (data.candidate) {
+        const peer = peers.get(from);
+        if (!peer) return;
+        if (peer.pc.remoteDescription) await peer.pc.addIceCandidate(data.candidate);
+        else peer.pending.push(data.candidate);
+      }
+    } catch (err) {
+      console.warn('rtc signal error', err);
+    }
+  });
+
+  function flush(peer) {
+    peer.pending.splice(0).forEach((c) => peer.pc.addIceCandidate(c).catch(() => {}));
+  }
+
+  socket.on('rtc-leave', ({ socketId }) => {
+    closePeer(socketId);
+    render();
+  });
+
+  function replaceAll(kind, track) {
+    for (const { pc } of peers.values()) {
+      for (const t of pc.getTransceivers()) {
+        if (t.receiver.track.kind === kind && t.currentDirection !== 'stopped') t.sender.replaceTrack(track).catch(() => {});
+      }
+    }
+  }
+
+  function announceMedia() {
+    socket.emit('media', { mic: !!micTrack && micTrack.enabled, cam: !!camTrack });
+  }
+
+  function updateButtons() {
+    const micOn = !!micTrack && micTrack.enabled;
+    $('micBtn').className = `media ${micOn ? 'on' : 'off'}`;
+    $('micBtn').querySelector('span').textContent = micOn ? 'Mic on' : 'Mic off';
+    $('camBtn').className = `media ${camTrack ? 'on' : 'off'}`;
+    $('camBtn').querySelector('span').textContent = camTrack ? 'Camera on' : 'Camera off';
+  }
+
+  async function toggleMic() {
+    try {
+      if (!micTrack) {
+        const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+        micTrack = s.getAudioTracks()[0];
+        replaceAll('audio', micTrack);
+      } else {
+        micTrack.enabled = !micTrack.enabled;
+      }
+    } catch (e) {
+      toast('Could not use the microphone. Allow mic access in your browser.');
+    }
+    updateButtons();
+    announceMedia();
+  }
+
+  async function toggleCam() {
+    try {
+      if (!camTrack) {
+        const s = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 15 } } });
+        camTrack = s.getVideoTracks()[0];
+        localStream = new MediaStream([camTrack]);
+        replaceAll('video', camTrack);
+      } else {
+        camTrack.stop();
+        camTrack = null;
+        localStream = new MediaStream();
+        replaceAll('video', null);
+      }
+    } catch (e) {
+      toast('Could not use the camera. Allow camera access in your browser.');
+    }
+    updateButtons();
+    announceMedia();
+    render();
+  }
+
+  $('micBtn').onclick = toggleMic;
+  $('camBtn').onclick = toggleCam;
+
+  return {
+    start() {
+      if (started) return;
+      started = true;
+      if (!window.RTCPeerConnection) {
+        $('micBtn').disabled = $('camBtn').disabled = true;
+        toast('Voice/video is not supported in this browser.');
+        return;
+      }
+      if (!navigator.mediaDevices) {
+        $('micBtn').disabled = $('camBtn').disabled = true;
+        toast('Mic and camera need a secure (https) link.');
+      }
+      socket.emit('rtc-hello');
+    },
+    hello() {
+      if (started) socket.emit('rtc-hello');
+    },
+    reset() {
+      for (const id of [...peers.keys()]) closePeer(id);
+    },
+    stopAll() {
+      this.reset();
+      micTrack?.stop();
+      camTrack?.stop();
+    },
+    announceMedia,
+    streamFor(socketId) {
+      return peers.get(socketId)?.stream || null;
+    },
+    localVideoStream() {
+      return camTrack ? localStream : null;
+    },
+  };
+})();

@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Card Table</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🂡</text></svg>" />
+</head>
+<body>
+  <!-- Lobby -->
+  <section id="lobby" class="screen">
+    <div class="lobby-card">
+      <h1><span class="suit red">♥</span> Card Table <span class="suit">♠</span></h1>
+      <p class="sub">Play cards with friends online, with voice and video chat.</p>
+      <label>Your name
+        <input id="nameInput" maxlength="20" placeholder="e.g. Sid" autocomplete="nickname" />
+      </label>
+      <button id="createBtn" class="primary big">Create a new table</button>
+      <div class="or"><span>or join a friend</span></div>
+      <div class="row">
+        <input id="codeInput" maxlength="5" placeholder="ROOM CODE" class="code-input" />
+        <button id="joinBtn" class="big">Join</button>
+      </div>
+      <p id="lobbyError" class="error"></p>
+    </div>
+  </section>
+
+  <!-- Game -->
+  <section id="game" class="screen hidden">
+    <header class="topbar">
+      <div class="room">
+        Table <strong id="roomCode">-----</strong>
+        <button id="copyLinkBtn" class="small" title="Copy invite link">Copy invite link</button>
+      </div>
+      <div class="media-controls">
+        <button id="micBtn" class="media off" title="Microphone">🎤 <span>Mic off</span></button>
+        <button id="camBtn" class="media off" title="Camera">📷 <span>Camera off</span></button>
+        <button id="leaveBtn" class="small danger">Leave</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <div class="center">
+        <div id="seats" class="seats"></div>
+
+        <div class="felt">
+          <div id="turnBanner" class="turn-banner hidden"></div>
+          <div class="piles">
+            <div class="pile">
+              <div id="deckPile" class="card back stack" title="Click to draw a card"></div>
+              <div class="pile-label">Deck · <span id="deckCount">0</span></div>
+              <button id="drawBtn" class="primary">Draw a card</button>
+            </div>
+            <div class="pile table-pile-wrap">
+              <div id="tablePile" class="table-pile"></div>
+              <div class="pile-label">Table · <span id="tableCount">0</span></div>
+              <button id="takeTableBtn">Pick up top card</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="hand-area">
+          <div class="hand-head">
+            <h3>Your hand · <span id="handCount">0</span></h3>
+            <div class="hand-actions">
+              <button id="playBtn" class="primary" disabled>Play to table</button>
+              <select id="giveSelect" disabled><option value="">Pass to…</option></select>
+              <button id="toDeckBtn" disabled>To bottom of deck</button>
+              <button id="sortBtn">Sort</button>
+              <button id="revealBtn">Show my hand</button>
+              <button id="endTurnBtn" class="hidden">End my turn</button>
+            </div>
+          </div>
+          <div id="hand" class="hand"></div>
+          <p class="hint">Tap cards to select. Drag to rearrange.</p>
+        </div>
+        <div id="hostPanel" class="host-panel hidden">
+          <h3>👑 Host controls</h3>
+          <div class="host-row">
+            <label>Decks
+              <select id="decksSelect"><option>1</option><option>2</option><option>3</option><option>4</option></select>
+            </label>
+            <label class="check"><input type="checkbox" id="jokersCheck" /> Jokers</label>
+            <button id="newGameBtn" class="primary">Collect all &amp; shuffle new deck</button>
+          </div>
+          <div class="host-row">
+            <label>Cards each
+              <input id="dealCount" type="number" min="1" value="7" />
+            </label>
+            <button id="dealBtn" class="primary">Deal</button>
+            <button id="dealAllBtn">Deal whole deck</button>
+          </div>
+          <div class="host-row">
+            <button id="reshuffleBtn">Shuffle draw pile</button>
+            <button id="tableToDeckBtn">Shuffle table back into deck</button>
+            <label class="check"><input type="checkbox" id="turnModeCheck" /> Take turns</label>
+          </div>
+        </div>
+
+      </div>
+
+      <aside class="side">
+        <div class="panel">
+          <h3>Chat</h3>
+          <div id="chatLog" class="chat-log"></div>
+          <form id="chatForm" class="row">
+            <input id="chatInput" maxlength="300" placeholder="Say something…" autocomplete="off" />
+            <button>Send</button>
+          </form>
+        </div>
+        <div class="panel">
+          <h3>Activity</h3>
+          <div id="activityLog" class="activity-log"></div>
+        </div>
+      </aside>
+    </main>
+    <div id="audioSink" class="hidden"></div>
+  </section>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
