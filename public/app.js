@@ -495,7 +495,8 @@ function orderedSelection() {
 
 // Host
 $('newGameBtn').onclick = () => {
-  if (state.players.some((p) => p.cardCount > 0) && !confirm('Collect everyone\'s cards and start with a fresh shuffled deck?')) return;
+  const inProgress = state.players.some((p) => p.cardCount > 0 || p.wins > 0) || state.history.length;
+  if (inProgress && !confirm('Start a new game? This collects everyone\'s cards, shuffles a fresh deck and resets all wins to 0.')) return;
   socket.emit('shuffle', { decks: $('decksSelect').value });
 };
 $('dealBtn').onclick = () => socket.emit('deal', { count: $('dealCount').value });

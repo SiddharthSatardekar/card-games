@@ -335,7 +335,11 @@ io.on('connection', (socket) => {
     if (!isHost()) return fail('Only the host can shuffle');
     room.settings.decks = Math.min(Math.max(parseInt(decks) || 1, 1), 4);
     collectAll(room);
-    addLog(room, `${player.name} collected all cards and shuffled a fresh deck (${room.deck.length} cards)`);
+    // A new game starts the scores over: wins back to 0, round 1, no played rounds.
+    for (const p of room.players.values()) p.wins = 0;
+    room.history = [];
+    room.round = freshRound(1);
+    addLog(room, `${player.name} started a new game: fresh shuffled deck (${room.deck.length} cards), scores reset`);
     broadcast(room);
   });
 
