@@ -104,6 +104,7 @@ socket.on('connect', () => {
 socket.on('error-msg', (m) => toast(m));
 socket.on('round-result', (r) => playRoundFx(r));
 socket.on('match-over', (m) => playMatchFx(m));
+socket.on('team-result', (r) => setTimeout(() => playTeamFx(r), 3500));
 socket.on('game-changed', ({ name }) => { Sfx.play('deal'); toast(`🎴 Now playing: ${name}. Cards collected and scores reset.`, 'info'); });
 socket.on('kicked', () => {
   alert('The host removed you from the table.');
@@ -159,6 +160,17 @@ function render() {
   banner.classList.toggle('hidden', !tp);
   banner.classList.toggle('mine', myTurn);
   banner.textContent = myTurn ? "⭐ It's your turn!" : `${tp ? tp.name : '?'}'s turn`;
+
+  // Team game scoreboard: 10s captured by each team
+  const ts = $('teamScore');
+  ts.classList.toggle('hidden', !state.game.teams);
+  if (state.game.teams) {
+    const members = (k) => state.players.filter((p) => p.team === k).map((p) => escapeHtml(p.name)).join(', ') || '—';
+    const playing = state.players.filter((p) => p.team !== null && p.connected).length;
+    ts.innerHTML = `<span class="t0">Team A <small>${members(0)}</small> <b>🔟 ×${state.teamTens[0]}</b></span>
+      <span class="t1">Team B <small>${members(1)}</small> <b>🔟 ×${state.teamTens[1]}</b></span>${
+      playing % 2 ? `<span class="warn">⚠ Odd number of players: ${amHost ? 'pick someone to sit out with 🪑 on their seat' : 'the host will pick someone to sit out'}</span>` : ''}`;
+  }
 
   // Which game, and its rules
   $('gameChip').textContent = `🎴 ${state.game.name}`;
@@ -220,8 +232,13 @@ function renderSeats(amHost) {
     const isMe = p.id === state.you;
     node.classList.toggle('turn', state.turnId === p.id);
     node.classList.toggle('offline', !p.connected);
+    node.classList.toggle('sitting-out', p.sittingOut);
+    node.classList.toggle('team-a', p.team === 0);
+    node.classList.toggle('team-b', p.team === 1);
     node.querySelector('.avatar').textContent = (p.name[0] || '?').toUpperCase();
-    node.querySelector('.name').textContent = `${p.id === state.hostId ? '👑 ' : ''}${p.name}${isMe ? ' (you)' : ''}`;
+    node.querySelector('.name').innerHTML = `${p.id === state.hostId ? '👑 ' : ''}${escapeHtml(p.name)}${isMe ? ' (you)' : ''}${
+      p.team !== null ? ` <span class="team-tag t${p.team}" title="Team ${'AB'[p.team]}">${'AB'[p.team]}</span>` : ''}${
+      p.sittingOut ? ' <span class="team-tag out" title="Sitting out this game">🪑 out</span>' : ''}`;
     const played = state.round.played.some((x) => x.playerId === p.id);
     node.querySelector('.count').innerHTML = p.connected
       ? `🂠 ${p.cardCount}${played ? '<span class="drew" title="Has played this round">✓</span>' : ''}`
@@ -273,7 +290,10 @@ function renderSeats(amHost) {
       };
       add('◀', 'Move seat left', () => socket.emit('move-seat', { playerId: p.id, dir: -1 }));
       add('▶', 'Move seat right', () => socket.emit('move-seat', { playerId: p.id, dir: 1 }));
-      if (!state.round.played.length && p.connected) add('⭐', 'This player starts the round', () => socket.emit('set-turn', { playerId: p.id }));
+      if (state.game.teams) {
+        add('🪑', p.sittingOut ? `Bring ${p.name} back into the game` : `${p.name} sits out this game (for an odd number of players)`, () => socket.emit('sit-out', { playerId: p.id }));
+      }
+      if (!state.round.played.length && p.connected && !p.sittingOut) add('⭐', 'This player starts the round', () => socket.emit('set-turn', { playerId: p.id }));
       if (!isMe) {
         add('👑', 'Make host', () => confirm(`Make ${p.name} the host?`) && socket.emit('make-host', { playerId: p.id }));
         add('✕', 'Remove player', () => confirm(`Remove ${p.name} from the table?`) && socket.emit('kick', { playerId: p.id }));
@@ -333,7 +353,7 @@ function renderTable() {
       ? `${g.mustFollow ? 'Suit to follow' : 'Opening suit'}: <b>${SUIT_NAMES[r.leadSuit]}</b>${g.win === 'lowLead' ? ' · lowest wins' : ''}`
       : 'Any suit · <b>highest card wins</b>';
 
-  const connected = state.players.filter((p) => p.connected);
+  const connected = state.players.filter((p) => p.connected && !p.sittingOut);
   $('roundStatus').textContent = `Round ${r.n} · ${r.played.length}/${connected.length} played`;
 
   // What should I do now?
@@ -1181,4 +1201,27 @@ function playMatchFx() {
   clearFx();
   Sfx.play('deal');
   toast('🏁 Game ended. All cards are back in the deck and scores are reset.', 'info');
+}
+
+function playTeamFx({ tens, winner, names }) {
+  clearFx();
+  const fx = $('winFx');
+  const mine = state.players.find((p) => p.id === state.you)?.team;
+  const title = winner < 0
+    ? '🤝 It\'s a tie!'
+    : mine === winner ? `🎉 Your team wins! (Team ${'AB'[winner]})` : `🏆 Team ${'AB'[winner]} wins!`;
+  const row = (k) => `<div class="standing ${winner === k ? 'top' : ''}"><span>Team ${'AB'[k]}: ${names[k].map(escapeHtml).join(', ')}</span><b>🔟 ×${tens[k]}</b></div>`;
+  fx.innerHTML = `
+    <div class="fx-stage match">
+      <div class="poof"></div>
+      <div class="fx-banner">${title}</div>
+      <div class="fx-sub">All cards played. ${winner < 0 ? 'Both teams captured the same number of 10s.' : 'The team with the most 10s wins.'}</div>
+      <div class="standings">${row(0)}${row(1)}</div>
+      <button class="primary fx-close">OK</button>
+    </div>`;
+  fx.classList.remove('hidden');
+  confettiBurst(fx.querySelector('.fx-stage'), winner < 0 ? 30 : 110);
+  Sfx.play('poof');
+  Sfx.play('match');
+  fx.querySelector('.fx-close').onclick = clearFx;
 }

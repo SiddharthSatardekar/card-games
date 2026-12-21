@@ -20,6 +20,7 @@ Play cards online with friends, with voice and video chat.
   - **Default:** follow the opening suit (draw if you can't); highest card of the opening suit wins.
   - **Lowest wins:** same as Default, but the lowest card of the opening suit wins.
   - **Highest card (any suit):** no need to follow suit, draw any time on your turn; the highest card of any suit wins (first played wins a tie).
+  - **Mendi Coat:** two teams by alternate seats (1, 3, 5… vs 2, 4, 6…), needs an even number of players (host can make someone sit out with 🪑). Deal all cards, play hands like Default; when every card is played, the team that captured the most 10s wins (2–2 is a tie).
   New games are added in `GAMES` at the top of `server.js`.
 - **Host toolbar (top bar, host only):** icon buttons to deal N cards each or the whole deck, mix the deck, refill it from played cards, skip a stuck player's turn, pick 1–4 packs, and **End game** (asks to confirm, then collects every card including hands into a fresh deck and resets all scores). On seats the host can also reorder players, choose who starts a round, make someone else host or remove a player.
 - **Celebrations & sounds:** when a round ends a winner banner pops with confetti and the cards fly into the played-rounds pile; cards animate as they're dealt and played; sounds for dealing, drawing, selecting a card, cards landing on the table, your turn and wins (🔊 button to mute).

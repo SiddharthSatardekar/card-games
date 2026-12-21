@@ -92,6 +92,20 @@ const GAMES = {
       'When everyone has played, the <b>lowest card of the opening suit</b> wins. 2 is lowest, A is highest. Other suits can\'t win.',
     ],
   },
+  mendicot: {
+    name: 'Mendi Coat',
+    mustFollow: true,
+    draw: 'noSuit',
+    win: 'highLead',
+    teams: true,
+    rules: [
+      'Played in <b>two teams</b> by alternate seats: seats 1, 3, 5… against seats 2, 4, 6…. It needs an even number of players; with an odd number the host picks someone to sit out (🪑 on their seat).',
+      'The host deals <b>all the cards</b> (📚 Deal all).',
+      'Players take turns in seat order. Play <b>one card</b>; the first card sets the suit and you must follow it if you can.',
+      'The <b>highest card of the opening suit</b> wins the hand (A high). The winner takes the cards for their team and starts the next hand.',
+      'When all cards are played, the team that captured the <b>most 10s</b> wins: 3 or 4 tens wins, 2 each is a tie.',
+    ],
+  },
   highest: {
     name: 'Highest card (any suit)',
     mustFollow: false,
@@ -184,6 +198,7 @@ function createRoom() {
     log: [],
     emptySince: null,
     round: freshRound(1),
+    teamTens: [0, 0], // team games: 10s captured by team A and team B
     lastRound: null, // { n, played, winnerIdx, winnerName, suit }
     history: [], // finished rounds: [{ n, winner, card, played, winnerIdx, suit }]
   };
@@ -203,8 +218,22 @@ function present(p) {
   return !!p && (p.connected || Date.now() - (p.leftAt || 0) < GRACE_MS);
 }
 
+// In the game right now: connected (or briefly dropped) and not sitting out.
+function active(p) {
+  return present(p) && !p.sittingOut;
+}
+
 function connectedOrder(room) {
-  return room.order.filter((id) => present(room.players.get(id)));
+  return room.order.filter((id) => active(room.players.get(id)));
+}
+
+// Team games: seats alternate between team 0 and team 1, counting only
+// players who aren't sitting out. Returns Map playerId -> 0|1.
+function teamsOf(room) {
+  const m = new Map();
+  if (!game(room).teams) return m;
+  room.order.filter((id) => !room.players.get(id)?.sittingOut).forEach((id, i) => m.set(id, i % 2));
+  return m;
 }
 
 function currentTurnId(room) {
@@ -213,7 +242,7 @@ function currentTurnId(room) {
 }
 
 function firstSeatIndex(room) {
-  return Math.max(0, room.order.findIndex((id) => present(room.players.get(id))));
+  return Math.max(0, room.order.findIndex((id) => active(room.players.get(id))));
 }
 
 // Players still to act this round: connected and not done yet.
@@ -231,7 +260,7 @@ function nextTurn(room) {
     const idx = (room.turnIndex + step) % len;
     const id = room.order[idx];
     const p = room.players.get(id);
-    if (!present(p) || room.round.done.has(id)) continue;
+    if (!active(p) || room.round.done.has(id)) continue;
     if (p.hand.length === 0 && room.deck.length === 0) {
       room.round.done.add(id);
       addLog(room, `${p.name} has no cards left and is skipped`);
@@ -256,16 +285,38 @@ function finishRound(room) {
   if (room.history.length > 100) room.history.shift();
   room.discard.push(...r.played.map((x) => x.card));
   addLog(room, `🏆 ${win.name} won round ${r.n} with ${label(win.card)}`);
+  if (game(room).teams) {
+    const team = teamsOf(room).get(win.playerId);
+    const tens = r.played.filter((x) => x.card.rank === '10').length;
+    if (team !== undefined && tens) {
+      room.teamTens[team] += tens;
+      room.history[room.history.length - 1].tens = tens;
+      addLog(room, `🔟 Team ${'AB'[team]} captured ${tens} ten${tens > 1 ? 's' : ''} (now ${room.teamTens[team]})`);
+    }
+  }
   io.to(room.code).emit('round-result', { n: r.n, winner: win.name, winnerId: win.playerId, card: label(win.card), played: r.played, winnerIdx: wi, suit: leadSuit(room), reason, suitMatters: game(room).win !== 'highAny' });
 
   room.round = freshRound(r.n + 1);
+  if (game(room).teams) checkTeamGameOver(room);
   // The winner starts the next round (or the next connected seat after them).
   const wIdx = room.order.indexOf(win.playerId);
-  if (wIdx >= 0 && present(winner)) room.turnIndex = wIdx;
+  if (wIdx >= 0 && active(winner)) room.turnIndex = wIdx;
   else {
     room.turnIndex = wIdx >= 0 ? wIdx : 0;
     nextTurn(room);
   }
+}
+
+// Team game ends when every card has been played: most 10s wins.
+function checkTeamGameOver(room) {
+  if (room.deck.length) return;
+  for (const id of room.order) if (room.players.get(id).hand.length) return;
+  const [a, b] = room.teamTens;
+  const winner = a > b ? 0 : b > a ? 1 : -1;
+  const t = teamsOf(room);
+  const names = [0, 1].map((k) => room.order.filter((id) => t.get(id) === k).map((id) => room.players.get(id).name));
+  addLog(room, winner < 0 ? `🤝 All cards played: it's a tie, ${a} tens each` : `🏆 Team ${'AB'[winner]} (${names[winner].join(', ')}) wins the game with ${room.teamTens[winner]} tens!`);
+  io.to(room.code).emit('team-result', { tens: [a, b], winner, names });
 }
 
 // After someone disconnects or reconnects: if the round was waiting only on
@@ -274,11 +325,12 @@ function recheck(room) {
   if (!room.order.length) return;
   room.turnIndex %= room.order.length;
   if (room.round.played.length > 0 && pending(room).length === 0) return finishRound(room);
-  if (!present(room.players.get(currentTurnId(room)))) nextTurn(room);
+  if (!active(room.players.get(currentTurnId(room)))) nextTurn(room);
 }
 
 function publicState(room, viewerId) {
   const me = room.players.get(viewerId);
+  const teams = teamsOf(room);
   return {
     code: room.code,
     hostId: room.hostId,
@@ -297,6 +349,7 @@ function publicState(room, viewerId) {
       winningIdx: winningIndex(room),
     },
     lastRound: room.lastRound,
+    teamTens: room.teamTens,
     canDraw: me ? currentTurnId(room) === me.id && canDraw(room, me) : false,
     history: room.history.slice(-40),
     log: room.log.slice(-25),
@@ -310,6 +363,8 @@ function publicState(room, viewerId) {
         connected: p.connected,
         cardCount: p.hand.length,
         wins: p.wins || 0,
+        sittingOut: !!p.sittingOut,
+        team: teams.has(p.id) ? teams.get(p.id) : null,
         revealed: p.revealed ? p.hand : null,
         media: p.media,
       };
@@ -328,6 +383,7 @@ function collectAll(room) {
   room.discard = [];
   room.round = freshRound(room.round.n);
   room.lastRound = null;
+  room.teamTens = [0, 0];
   for (const p of room.players.values()) {
     p.hand = [];
     p.revealed = false;
@@ -414,6 +470,7 @@ io.on('connection', (socket) => {
     if (!isHost()) return fail('Only the host can choose the game');
     if (!GAMES[id] || id === room.settings.game) return;
     room.settings.game = id;
+    if (!GAMES[id].teams) for (const p of room.players.values()) p.sittingOut = false;
     collectAll(room);
     for (const p of room.players.values()) p.wins = 0;
     room.history = [];
@@ -437,6 +494,7 @@ io.on('connection', (socket) => {
     room.deck.push(...room.discard);
     room.discard = [];
     shuffle(room.deck);
+    if (game(room).teams) room.teamTens = [0, 0];
     addLog(room, `${player.name} shuffled ${n} played cards back into the deck`);
     broadcast(room);
   });
@@ -445,6 +503,9 @@ io.on('connection', (socket) => {
     if (!isHost()) return fail('Only the host can deal');
     const seats = connectedOrder(room);
     if (seats.length === 0) return;
+    if (game(room).teams && seats.length % 2) {
+      return fail(`${game(room).name} needs an even number of players (${seats.length} playing now). Pick someone to sit out with 🪑 on their seat.`);
+    }
     count = parseInt(count);
     if (!count || count < 1) count = Math.floor(room.deck.length / seats.length);
     if (count * seats.length > room.deck.length) {
@@ -461,7 +522,7 @@ io.on('connection', (socket) => {
     if (!isHost()) return fail('Only the host can set the turn');
     if (room.round.played.length) return fail('You can only choose who starts before the first card of a round');
     const idx = room.order.indexOf(playerId);
-    if (idx >= 0 && room.players.get(playerId).connected) {
+    if (idx >= 0 && room.players.get(playerId).connected && !room.players.get(playerId).sittingOut) {
       room.turnIndex = idx;
       addLog(room, `${room.players.get(playerId).name} will start round ${room.round.n}`);
     }
@@ -487,6 +548,19 @@ io.on('connection', (socket) => {
     const turnId = currentTurnId(room);
     [room.order[i], room.order[j]] = [room.order[j], room.order[i]];
     if (turnId) room.turnIndex = room.order.indexOf(turnId);
+    broadcast(room);
+  });
+
+  socket.on('sit-out', ({ playerId }) => {
+    if (!isHost()) return fail('Only the host can choose who sits out');
+    const p = room.players.get(playerId);
+    if (!p) return;
+    const inPlay = room.round.played.length || [...room.players.values()].some((x) => x.hand.length);
+    if (inPlay) return fail('Change who sits out between games: end the game first (🏁) so nobody holds cards');
+    p.sittingOut = !p.sittingOut;
+    room.round.done.delete(p.id);
+    addLog(room, p.sittingOut ? `🪑 ${p.name} sits out this game` : `${p.name} is back in the game`);
+    if (p.sittingOut && currentTurnId(room) === p.id) nextTurn(room);
     broadcast(room);
   });
 
