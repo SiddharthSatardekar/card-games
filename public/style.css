@@ -497,3 +497,36 @@ details.panel:not([open]) { gap: 0; }
   .players .seat.tools-open .host-tools { display: flex; }
   .players .seat { cursor: pointer; }
 }
+
+/* ===== Top bar: always two lines =====
+   Line 1: table code, game, invite (left) · sounds, mic, camera, leave (right)
+   Line 2: host toolbar (host only) */
+.topbar, .topbar[class] {
+  display: grid; grid-template-columns: auto auto; justify-content: space-between;
+  grid-template-areas: "room media" "host host"; align-items: center; row-gap: 6px;
+}
+.topbar > .room { grid-area: room; }
+.topbar > .media-controls { grid-area: media; justify-self: end; }
+.topbar > .host-bar { grid-area: host; justify-self: start; }
+@media (max-width: 900px) {
+  .topbar, .topbar[class] { overflow-x: auto; grid-template-columns: max-content max-content; column-gap: 12px; }
+  .topbar > .host-bar { flex-wrap: nowrap; }
+}
+/* Phones: line 1 = table code, invite, sound/mic/camera/leave as icons;
+   line 2 = game name (players) or the host toolbar (scrolls sideways). */
+@media (max-width: 700px) {
+  .topbar, .topbar[class] { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; overflow: visible; }
+  .topbar::before { content: ''; flex-basis: 100%; order: 5; height: 0; }
+  .topbar > .room { display: contents; }
+  .room-label, #micBtn .lbl, #camBtn .lbl, #copyLinkBtn .lbl, #leaveBtn .lbl, #micSelect { display: none !important; }
+  #roomCode { order: 1; font-size: 15px !important; letter-spacing: 2px !important; }
+  #copyLinkBtn { order: 2; }
+  .topbar > .media-controls { order: 3; margin-left: auto; gap: 4px; }
+  .media-controls button { padding: 5px 7px; }
+  #gameChip { order: 6; }
+  .topbar:has(#hostBar:not(.hidden)) #gameChip { display: none; }
+  .topbar > .host-bar { order: 7; flex: 1 1 100%; min-width: 0; overflow-x: auto; flex-wrap: nowrap; }
+}
+@media (max-width: 900px) {
+  #copyLinkBtn .lbl, #leaveBtn .lbl { display: none; }
+}

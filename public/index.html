@@ -30,9 +30,9 @@
   <section id="game" class="screen hidden">
     <header class="topbar">
       <div class="room">
-        Table <strong id="roomCode">-----</strong>
+        <span class="room-label">Table</span> <strong id="roomCode">-----</strong>
         <span id="gameChip" class="game-chip" title="Game being played">🎴 Default</span>
-        <button id="copyLinkBtn" class="small" title="Copy invite link">Copy invite link</button>
+        <button id="copyLinkBtn" class="small" title="Copy invite link">🔗 <span class="lbl">Copy invite link</span></button>
       </div>
       <div id="hostBar" class="host-bar hidden">
         <span class="host-tag" title="Only you (the host) see these controls">👑 Host</span>
@@ -56,7 +56,7 @@
         <button id="micBtn" class="media off" title="Microphone">🎤 <span class="lbl">Mic off</span><span class="level"><i id="micLevel"></i></span></button>
         <select id="micSelect" class="mic-select hidden" title="Choose microphone"></select>
         <button id="camBtn" class="media off" title="Camera">📷 <span class="lbl">Camera off</span></button>
-        <button id="leaveBtn" class="small danger">Leave</button>
+        <button id="leaveBtn" class="small danger" title="Leave the table">🚪 <span class="lbl">Leave</span></button>
       </div>
     </header>
 
