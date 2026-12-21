@@ -51,6 +51,7 @@
         <button id="endMatchBtn" class="hb danger" title="End game: collect ALL cards (hands too) into a fresh deck and reset every score">🏁<small>End game</small></button>
       </div>
       <div class="media-controls">
+        <button id="sideBtn" class="small" title="Show How to play &amp; Activity">📖</button>
         <button id="sfxBtn" class="small" title="Game sounds on/off">🔊</button>
         <button id="micBtn" class="media off" title="Microphone">🎤 <span class="lbl">Mic off</span><span class="level"><i id="micLevel"></i></span></button>
         <select id="micSelect" class="mic-select hidden" title="Choose microphone"></select>
@@ -60,7 +61,7 @@
     </header>
 
     <button id="soundBanner" class="sound-banner hidden">🔊 Sound is paused by your browser. Click here to hear the other players.</button>
-    <main class="layout">
+    <main class="layout side-hidden" id="layout">
       <div class="center">
         <div id="seats" class="seats"></div>
 

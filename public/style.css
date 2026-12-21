@@ -98,6 +98,9 @@ button.media .level i { display: block; height: 100%; width: 0; background: #7ff
 .sound-banner { display: block; width: 100%; border-radius: 0; border: none; background: var(--accent); color: #1b1b1b; font-weight: 700; padding: 10px; }
 
 .layout { flex: 1; display: grid; grid-template-columns: 1fr 300px; gap: 14px; padding: 14px; min-height: 0; }
+.layout.side-hidden { grid-template-columns: 1fr; }
+.layout.side-hidden > .side { display: none; }
+#sideBtn.on { background: #2a2410; border-color: var(--accent); }
 .center { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .side { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }

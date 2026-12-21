@@ -1225,3 +1225,20 @@ function playTeamFx({ tens, winner, names }) {
   Sfx.play('match');
   fx.querySelector('.fx-close').onclick = clearFx;
 }
+
+// ---------- Side panel (How to play / Activity): hidden unless you open it ----------
+(() => {
+  const btn = $('sideBtn');
+  const apply = (open) => {
+    $('layout').classList.toggle('side-hidden', !open);
+    btn.classList.toggle('on', open);
+    btn.title = open ? 'Hide How to play & Activity' : 'Show How to play & Activity';
+  };
+  let open = localStorage.getItem('ct-side') === '1';
+  apply(open);
+  btn.onclick = () => {
+    open = !open;
+    localStorage.setItem('ct-side', open ? '1' : '0');
+    apply(open);
+  };
+})();
