@@ -352,3 +352,92 @@ details.panel:not([open]) { gap: 0; }
 .hukum-chip.none { border-style: dashed !important; color: var(--muted); font-weight: 500; }
 .trick-item.hukum .card { box-shadow: 0 0 0 3px var(--accent), 0 0 16px rgba(244,197,66,.7); }
 .tag.hukum-tag { background: var(--accent); color: #1a1200; }
+
+/* ================= One-screen layout =================
+   Everything fits the window: players on the left, table in the middle,
+   your hand pinned to the bottom. Only the players list and the table
+   scroll inside themselves if space runs out. */
+#game { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; }
+.layout { grid-template-columns: 230px minmax(0, 1fr) 300px; padding: 10px; gap: 10px; overflow: hidden; }
+.layout.side-hidden { grid-template-columns: 230px minmax(0, 1fr); }
+.players { min-height: 0; overflow-y: auto; padding-right: 2px; }
+.players .seats { grid-template-columns: 1fr; gap: 8px; }
+.side { overflow-y: auto; }
+.center { min-height: 0; gap: 10px; }
+.table-row { flex: 1; min-height: 0; }
+.table-row .felt { overflow: auto; display: flex; flex-direction: column; justify-content: center; padding: 14px; }
+.rounds-col { min-height: 0; }
+.round-stacks { flex: 1; max-height: none; min-height: 0; }
+.hand-area { flex: none; padding: 8px 12px; }
+.hand-area .hint { display: none; }
+.hand { flex-wrap: nowrap; gap: 0; padding: 20px 4px 4px; min-height: calc(var(--card-h) + 26px); overflow: visible; }
+.hand .card { flex: none; }
+.hand .card + .card { margin-left: var(--overlap, 6px); }
+.hand .card:hover, .hand .card.selected { z-index: 1; position: relative; }
+
+/* Compact player cards: small avatar strip unless their camera is on */
+.seat .video-box { aspect-ratio: auto; height: 54px; }
+.seat.has-video .video-box { aspect-ratio: 4 / 3; height: auto; }
+.seat .avatar { width: 40px; height: 40px; font-size: 18px; }
+.seat .info { padding: 6px 8px; }
+.seat .host-tools { padding: 0 6px 6px; }
+.seat .host-tools button { padding: 1px 6px; }
+
+/* Shorter screens (small laptops): tighten the table */
+@media (max-height: 760px) and (min-width: 901px) {
+  :root { --card-w: 62px; --card-h: 90px; }
+  .piles { padding-top: 28px; gap: 28px; }
+  .trick { min-height: calc(var(--card-h) + 30px); }
+}
+
+/* Phones & narrow windows: players become a strip across the top */
+@media (max-width: 900px) {
+  .topbar { flex-wrap: nowrap; overflow-x: auto; padding: 6px 8px; gap: 8px; }
+  .topbar > * { flex: none; }
+  .host-bar { flex-wrap: nowrap; }
+  .layout, .layout.side-hidden { display: flex; flex-direction: column; padding: 6px; gap: 6px; }
+  .layout:not(.side-hidden) > .side { position: fixed; inset: 56px 8px auto auto; width: min(320px, 90vw); max-height: 70vh; z-index: 40; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.6); }
+  .players { flex: none; overflow-x: auto; overflow-y: hidden; }
+  .players .seats { display: flex; gap: 6px; }
+  .players .seat { flex: none; width: 118px; }
+  .seat .video-box, .seat.has-video .video-box { height: 44px; aspect-ratio: auto; }
+  .seat.has-video .video-box { height: 66px; }
+  .seat .avatar { width: 30px; height: 30px; font-size: 14px; }
+  .seat .info { padding: 3px 6px; font-size: 12px; }
+  .seat .host-tools button { padding: 0 4px; font-size: 11px; }
+  .seat .badge { font-size: 10px; padding: 1px 4px; }
+  .seat .win-badge { font-size: 11px; }
+  .center { flex: 1; gap: 6px; }
+  .table-row { flex-direction: column; gap: 6px; }
+  .table-row .felt { flex: 1; border-width: 5px; padding: 8px; justify-content: flex-start; }
+  .rounds-col { flex: none; padding: 4px 6px; flex-direction: row; align-items: center; }
+  .rounds-col h3 { display: none; }
+  .round-stacks { flex-direction: row; overflow-x: auto; padding: 0; }
+  .stack-btn { padding: 2px 6px; }
+  .mini-stack { width: 30px; height: 40px; }
+  .mini-stack span { width: 24px; height: 34px; }
+  .piles { padding-top: 30px; gap: 16px; }
+  .rule-hint { font-size: 13px; margin: 6px 0 0; }
+  .team-score { position: static; transform: none; max-width: none; margin-bottom: 4px; font-size: 11px; }
+  .hand-area { padding: 4px 8px; }
+  .hand-head h3 { font-size: 12px; }
+  .hand-actions button, .hand-actions select { padding: 4px 8px; font-size: 13px; }
+}
+
+/* Notices sit at the top so they never cover your cards */
+.toast { bottom: auto; top: 64px; }
+
+/* Phone: header chips don't overlap, deck sits beside the table cards */
+@media (max-width: 900px) {
+  .felt .team-score { margin-top: 28px; }
+  .felt .round-status { font-size: 11px; }
+  .turn-banner { font-size: 12px; padding: 3px 10px; }
+  .piles { flex-wrap: nowrap; gap: 10px; align-items: flex-start; padding-top: 30px; }
+  .team-score:not(.hidden) + .turn-banner + .piles { padding-top: 6px; }
+  .piles > .pile:first-child { flex: none; width: 76px; gap: 4px; }
+  .piles .pile-label { font-size: 11px; text-align: center; }
+  #drawBtn { font-size: 12px; padding: 5px 6px; white-space: normal; line-height: 1.15; }
+  .trick-wrap { flex: 1; min-width: 0; }
+  .trick { gap: 8px 6px; }
+  .trick-item .who { font-size: 10px; }
+}

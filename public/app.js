@@ -277,6 +277,7 @@ function renderSeats(amHost) {
     const showVideo = p.media.cam && stream && stream.getVideoTracks().length > 0;
     if (showVideo && video.srcObject !== stream) video.srcObject = stream;
     video.classList.toggle('hidden', !showVideo);
+    node.classList.toggle('has-video', !!showVideo);
     video.classList.toggle('mirror', isMe);
 
     // Revealed hand
@@ -397,6 +398,19 @@ function cardBlocked(c) {
 }
 
 let dragId = null;
+// Squeeze a big hand into one row: cards overlap so they all stay on screen
+// (each card's top-left corner stays visible).
+function fitHand() {
+  const hand = $('hand');
+  const cards = hand.querySelectorAll('.card');
+  if (cards.length < 2) return hand.style.removeProperty('--overlap');
+  const cw = cards[0].offsetWidth;
+  const avail = hand.clientWidth - 12;
+  const gap = Math.min(6, (avail - cards.length * cw) / (cards.length - 1));
+  hand.style.setProperty('--overlap', `${Math.max(gap, -cw + 12)}px`);
+}
+window.addEventListener('resize', () => state && fitHand());
+
 function renderHand() {
   const hand = $('hand');
   hand.innerHTML = '';
@@ -454,6 +468,7 @@ function renderHand() {
     hand.appendChild(el);
   });
   freshHandIds = new Set(); // animate once
+  fitHand();
   updateHandButtons();
 }
 
