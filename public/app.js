@@ -102,18 +102,41 @@ socket.on('connect', () => {
 });
 
 socket.on('error-msg', (m) => toast(m));
-socket.on('round-result', ({ n, winner, card }) => toast(`🏆 ${winner} won round ${n} with ${card}!`, 'info'));
+socket.on('round-result', (r) => playRoundFx(r));
+socket.on('match-over', (m) => playMatchFx(m));
 socket.on('kicked', () => {
   alert('The host removed you from the table.');
   leave();
 });
 
 // ---------- Game state ----------
+let prevState = null;
+let freshHandIds = new Set(); // cards that just arrived in my hand (animate them in)
+let freshPlayedFrom = Infinity; // table cards from this index on just landed
 socket.on('state', (s) => {
+  const prev = state;
   state = s;
   // drop selections for cards no longer in hand
   const ids = new Set(s.hand.map((c) => c.id));
   for (const id of [...selected]) if (!ids.has(id)) selected.delete(id);
+
+  // What changed? Drives the little animations and sounds.
+  freshHandIds = new Set();
+  freshPlayedFrom = Infinity;
+  if (prev) {
+    const had = new Set(prev.hand.map((c) => c.id));
+    s.hand.forEach((c) => !had.has(c.id) && freshHandIds.add(c.id));
+    const sameRound = prev.round.n === s.round.n;
+    if (sameRound && s.round.played.length > prev.round.played.length) {
+      freshPlayedFrom = prev.round.played.length;
+      Sfx.play('card');
+    }
+    const drop = prev.deckCount - s.deckCount;
+    if (drop === 1 && sameRound) Sfx.play('draw');
+    else if (drop > 1 && s.history.length === prev.history.length) Sfx.play('deal');
+    if (s.turnId === s.you && prev.turnId !== s.you) setTimeout(() => Sfx.play('turn'), 350);
+  }
+  prevState = prev;
   render();
 });
 
@@ -136,13 +159,15 @@ function render() {
   banner.classList.toggle('mine', myTurn);
   banner.textContent = myTurn ? "⭐ It's your turn!" : `${tp ? tp.name : '?'}'s turn`;
 
-  // Host panel
-  $('hostPanel').classList.toggle('hidden', !amHost);
+  // Host toolbar (top bar)
+  $('hostBar').classList.toggle('hidden', !amHost);
   if (amHost) {
-    if (document.activeElement !== $('decksSelect')) $('decksSelect').value = state.settings.decks;
-    const skip = !myTurn && !!tp;
-    $('skipTurnBtn').classList.toggle('hidden', !skip);
-    if (skip) $('skipTurnBtn').textContent = `Skip ${tp.name}'s turn`;
+    if (document.activeElement !== $('decksSelect')) $('decksSelect').value = String(state.settings.decks);
+    const canSkip = !myTurn && !!tp;
+    $('skipTurnBtn').disabled = !canSkip;
+    $('skipTurnBtn').title = canSkip ? `Skip ${tp.name}'s turn` : 'Skip the current player\'s turn (not available on your own turn)';
+    $('refillBtn').disabled = state.discardCount === 0;
+    $('dealAllBtn').disabled = $('dealBtn').disabled = state.deckCount === 0;
   }
 
   renderSeats(amHost);
@@ -282,7 +307,12 @@ function renderTable() {
   if (!r.played.length) {
     trick.innerHTML = '<div class="empty">Opening card goes here</div>';
   } else {
-    r.played.forEach((x, i) => trick.appendChild(trickItem(x, i, r.winningIdx, r.leadSuit)));
+    r.played.forEach((x, i) => {
+      const item = trickItem(x, i, r.winningIdx, r.leadSuit);
+      if (i >= freshPlayedFrom) item.classList.add('drop-in');
+      trick.appendChild(item);
+    });
+    freshPlayedFrom = Infinity; // animate once
   }
   $('suitLabel').innerHTML = r.leadSuit ? `Suit to follow: <b>${SUIT_NAMES[r.leadSuit]}</b>` : 'Table';
 
@@ -320,8 +350,13 @@ function renderHand() {
   if (!state.hand.length) {
     hand.innerHTML = '<span class="empty-msg">No cards yet. Wait for the host to deal, or draw from the deck.</span>';
   }
+  let freshN = 0;
   state.hand.forEach((c) => {
     const el = cardEl(c);
+    if (freshHandIds.has(c.id)) {
+      el.classList.add('deal-in');
+      el.style.animationDelay = `${Math.min(freshN++, 12) * 0.06}s`;
+    }
     el.classList.toggle('selected', selected.has(c.id));
     const blocked = cardBlocked(c);
     el.classList.toggle('blocked', blocked);
@@ -361,6 +396,7 @@ function renderHand() {
     });
     hand.appendChild(el);
   });
+  freshHandIds = new Set(); // animate once
   updateHandButtons();
 }
 
@@ -494,10 +530,9 @@ function orderedSelection() {
 }
 
 // Host
-$('newGameBtn').onclick = () => {
-  const inProgress = state.players.some((p) => p.cardCount > 0 || p.wins > 0) || state.history.length;
-  if (inProgress && !confirm('Start a new game? This collects everyone\'s cards, shuffles a fresh deck and resets all wins to 0.')) return;
-  socket.emit('shuffle', { decks: $('decksSelect').value });
+$('endMatchBtn').onclick = () => {
+  if (!confirm('End the match? This shows the winner, collects ALL cards (everyone\'s hands too) into a fresh shuffled deck, and resets every score to 0.')) return;
+  socket.emit('end-match', { decks: $('decksSelect').value });
 };
 $('dealBtn').onclick = () => socket.emit('deal', { count: $('dealCount').value });
 $('dealAllBtn').onclick = () => socket.emit('deal', { count: 0 });
@@ -507,7 +542,6 @@ $('skipTurnBtn').onclick = () => {
   const tp = playerById(state.turnId);
   if (tp && confirm(`Skip ${tp.name}'s turn? They won't play a card this round.`)) socket.emit('skip-turn');
 };
-$('resetScoresBtn').onclick = () => confirm('Reset everyone\'s wins to 0 and start again from round 1?') && socket.emit('reset-scores');
 
 // Top bar
 $('copyLinkBtn').onclick = async () => {
@@ -957,4 +991,175 @@ $('permHelp').onclick = (e) => e.target === $('permHelp') && $('permHelp').class
 // Refreshed the page while in a room? Jump straight back in.
 if (params.get('room') && sessionStorage.getItem(`ct-player-${params.get('room').toUpperCase()}`) && $('nameInput').value) {
   join(params.get('room').toUpperCase());
+}
+
+// ---------- Game sounds (made on the fly, no files) ----------
+const Sfx = (() => {
+  let ctx = null;
+  let on = localStorage.getItem('ct-sfx') !== '0';
+  const ac = () => {
+    if (!ctx && window.AudioContext) ctx = new AudioContext();
+    if (ctx?.state === 'suspended') ctx.resume();
+    return ctx;
+  };
+  function tone(freq, dur, { type = 'sine', vol = 0.12, at = 0, to } = {}) {
+    const c = ac();
+    if (!c) return;
+    const t = c.currentTime + at;
+    const o = c.createOscillator();
+    const g = c.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t);
+    if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(c.destination);
+    o.start(t);
+    o.stop(t + dur + 0.05);
+  }
+  function swish(dur = 0.09, { vol = 0.25, at = 0, freq = 2500 } = {}) {
+    const c = ac();
+    if (!c) return;
+    const t = c.currentTime + at;
+    const buf = c.createBuffer(1, Math.floor(c.sampleRate * dur), c.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
+    const src = c.createBufferSource();
+    src.buffer = buf;
+    const f = c.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = freq;
+    const g = c.createGain();
+    g.gain.value = vol;
+    src.connect(f).connect(g).connect(c.destination);
+    src.start(t);
+  }
+  const sounds = {
+    card: () => { swish(0.1, { freq: 2200 }); tone(180, 0.08, { vol: 0.08, at: 0.05 }); },
+    draw: () => swish(0.12, { freq: 3500, vol: 0.2 }),
+    deal: () => { for (let i = 0; i < 6; i++) swish(0.06, { at: i * 0.07, freq: 2800 + i * 120, vol: 0.18 }); },
+    turn: () => { tone(660, 0.15, { vol: 0.1 }); tone(990, 0.25, { vol: 0.1, at: 0.12 }); },
+    poof: () => { swish(0.35, { freq: 900, vol: 0.35 }); tone(300, 0.3, { type: 'triangle', vol: 0.1, to: 80 }); },
+    win: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.3, { type: 'triangle', vol: 0.12, at: 0.15 + i * 0.11 })),
+    fly: () => swish(0.4, { freq: 1600, vol: 0.15 }),
+    match: () => {
+      [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, 0.35, { type: 'triangle', vol: 0.13, at: i * 0.14 }));
+      tone(1319, 0.9, { type: 'triangle', vol: 0.12, at: 0.9 });
+    },
+  };
+  const btn = $('sfxBtn');
+  const paint = () => { btn.textContent = on ? '🔊' : '🔇'; btn.title = on ? 'Game sounds on (click to mute)' : 'Game sounds off (click to turn on)'; };
+  paint();
+  btn.onclick = () => { on = !on; localStorage.setItem('ct-sfx', on ? '1' : '0'); paint(); if (on) sounds.turn(); };
+  document.addEventListener('pointerdown', () => ctx?.state === 'suspended' && ctx.resume(), true);
+  return { play: (name) => { if (on) try { sounds[name]?.(); } catch { /* ignore */ } } };
+})();
+
+// ---------- Big moments: round winner and match winner ----------
+function confettiBurst(host, n = 60) {
+  const colors = ['#f4c542', '#3ddc84', '#ff6b6b', '#5aa9ff', '#ffffff', '#ff9f43'];
+  for (let i = 0; i < n; i++) {
+    const p = document.createElement('i');
+    p.className = 'confetti';
+    const ang = Math.random() * Math.PI * 2;
+    const dist = 120 + Math.random() * 260;
+    p.style.setProperty('--x', `${Math.cos(ang) * dist}px`);
+    p.style.setProperty('--y', `${Math.sin(ang) * dist - 60}px`);
+    p.style.setProperty('--r', `${Math.random() * 720 - 360}deg`);
+    p.style.background = colors[i % colors.length];
+    p.style.animationDelay = `${Math.random() * 0.15}s`;
+    host.appendChild(p);
+  }
+}
+
+let fxTimers = [];
+function clearFx() {
+  fxTimers.forEach(clearTimeout);
+  fxTimers = [];
+  $('winFx').classList.add('hidden');
+  $('winFx').innerHTML = '';
+}
+$('winFx').onclick = clearFx; // tap to skip
+
+function playRoundFx(r) {
+  clearFx();
+  const fx = $('winFx');
+  const me = r.winnerId === state?.you;
+  fx.innerHTML = `
+    <div class="fx-stage">
+      <div class="poof"></div>
+      <div class="fx-banner">${me ? '🎉 You win' : `🏆 ${escapeHtml(r.winner)} wins`} round ${r.n}!</div>
+      <div class="fx-sub">with ${escapeHtml(r.card)} — highest ${SUIT_NAMES[r.suit]}</div>
+      <div class="fx-cards"></div>
+      <div class="fx-skip">tap to skip</div>
+    </div>`;
+  const row = fx.querySelector('.fx-cards');
+  const items = r.played.map((x, i) => {
+    const item = trickItem(x, i, -1, r.suit);
+    if (i === r.winnerIdx) {
+      item.classList.add('winner', 'fx-win');
+      const t = document.createElement('span');
+      t.className = 'tag win';
+      t.textContent = 'WINNER';
+      item.appendChild(t);
+    }
+    item.style.animationDelay = `${i * 0.08}s`;
+    row.appendChild(item);
+    return item;
+  });
+  fx.classList.remove('hidden');
+  confettiBurst(fx.querySelector('.fx-stage'));
+  Sfx.play('card');
+  Sfx.play('poof');
+  Sfx.play('win');
+
+  // Then the cards fly into the round records pile.
+  fxTimers.push(setTimeout(() => {
+    const target = ($('roundStacks').firstElementChild || $('roundStacks')).getBoundingClientRect();
+    const tx = target.left + Math.min(target.width, 60) / 2;
+    const ty = target.top + Math.min(target.height, 60) / 2;
+    fx.querySelector('.fx-banner').classList.add('fade');
+    fx.querySelector('.fx-sub').classList.add('fade');
+    Sfx.play('fly');
+    items.forEach((el, i) => {
+      const b = el.getBoundingClientRect();
+      el.style.animation = 'none';
+      el.style.transition = `transform .7s cubic-bezier(.5,0,.75,0) ${i * 0.07}s, opacity .7s ease ${i * 0.07 + 0.3}s`;
+      el.style.transform = `translate(${tx - (b.left + b.width / 2)}px, ${ty - (b.top + b.height / 2)}px) scale(.2) rotate(${(i % 2 ? 1 : -1) * 20}deg)`;
+      el.style.opacity = '0';
+    });
+  }, 2300));
+  fxTimers.push(setTimeout(() => {
+    clearFx();
+    const first = $('roundStacks').firstElementChild;
+    if (first) {
+      first.classList.add('landed');
+      setTimeout(() => first.classList.remove('landed'), 700);
+    }
+  }, 3400));
+}
+
+function playMatchFx(m) {
+  clearFx();
+  const fx = $('winFx');
+  const title = m.winners.length
+    ? `🏁 ${m.winners.map(escapeHtml).join(' & ')} win${m.winners.length > 1 ? '' : 's'} the match!`
+    : '🏁 Match over';
+  const rows = m.standings
+    .map((x, i) => `<div class="standing ${m.top > 0 && x.wins === m.top ? 'top' : ''}"><span>${i + 1}. ${escapeHtml(x.name)}</span><b>🏆 ${x.wins}</b></div>`)
+    .join('');
+  fx.innerHTML = `
+    <div class="fx-stage match">
+      <div class="poof"></div>
+      <div class="fx-banner">${title}</div>
+      <div class="fx-sub">${m.rounds} round${m.rounds === 1 ? '' : 's'} played. All cards are back in a fresh deck and scores are reset.</div>
+      <div class="standings">${rows}</div>
+      <button class="primary fx-close">New match</button>
+    </div>`;
+  fx.classList.remove('hidden');
+  confettiBurst(fx.querySelector('.fx-stage'), 110);
+  Sfx.play('poof');
+  Sfx.play('match');
+  fx.querySelector('.fx-close').onclick = clearFx;
 }

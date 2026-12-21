@@ -33,7 +33,23 @@
         Table <strong id="roomCode">-----</strong>
         <button id="copyLinkBtn" class="small" title="Copy invite link">Copy invite link</button>
       </div>
+      <div id="hostBar" class="host-bar hidden">
+        <span class="host-tag" title="Only you (the host) see these controls">👑 Host</span>
+        <div class="hb-deal" title="How many cards to deal to each player">
+          <input id="dealCount" type="number" min="1" value="7" aria-label="Cards each" />
+          <button id="dealBtn" class="hb" title="Deal this many cards to every player">🃏<small>Deal</small></button>
+        </div>
+        <button id="dealAllBtn" class="hb" title="Deal the whole deck evenly to everyone">📚<small>Deal all</small></button>
+        <button id="reshuffleBtn" class="hb" title="Mix: shuffle the cards left in the deck">🔀<small>Mix</small></button>
+        <button id="refillBtn" class="hb" title="Refill: shuffle the cards from finished rounds back into the deck">♻️<small>Refill <span id="discardCount">0</span></small></button>
+        <button id="skipTurnBtn" class="hb" title="Skip the current player's turn">⏭️<small>Skip</small></button>
+        <select id="decksSelect" class="hb-select" title="Packs of cards used after End match">
+          <option value="1">1 pack</option><option value="2">2 packs</option><option value="3">3 packs</option><option value="4">4 packs</option>
+        </select>
+        <button id="endMatchBtn" class="hb danger" title="End match: show the winner, collect ALL cards (hands too) into a fresh deck and reset every score">🏁<small>End match</small></button>
+      </div>
       <div class="media-controls">
+        <button id="sfxBtn" class="small" title="Game sounds on/off">🔊</button>
         <button id="micBtn" class="media off" title="Microphone">🎤 <span class="lbl">Mic off</span><span class="level"><i id="micLevel"></i></span></button>
         <select id="micSelect" class="mic-select hidden" title="Choose microphone"></select>
         <button id="camBtn" class="media off" title="Camera">📷 <span class="lbl">Camera off</span></button>
@@ -82,31 +98,6 @@
           <div id="hand" class="hand"></div>
           <p class="hint">Tap a card to select it, then press Play card. Drag cards to rearrange.</p>
         </div>
-        <div id="hostPanel" class="host-panel hidden">
-          <h3>👑 Host controls</h3>
-          <div class="host-row">
-            <label>Decks
-              <select id="decksSelect"><option>1</option><option>2</option><option>3</option><option>4</option></select>
-            </label>
-            <button id="newGameBtn" class="primary" title="Collects all cards, shuffles a fresh deck and resets everyone's wins">New game: shuffle &amp; reset scores</button>
-          </div>
-          <div class="host-row">
-            <label>Cards each
-              <input id="dealCount" type="number" min="1" value="7" />
-            </label>
-            <button id="dealBtn" class="primary">Deal</button>
-            <button id="dealAllBtn">Deal whole deck</button>
-          </div>
-          <div class="host-row">
-            <button id="reshuffleBtn" title="Shuffle the face-down deck that is left">Mix the deck</button>
-            <button id="refillBtn" title="When the deck runs low: shuffle the cards from finished rounds back into the deck">Put played cards back in deck (<span id="discardCount">0</span>)</button>
-          </div>
-          <div class="host-row">
-            <button id="skipTurnBtn" class="hidden"></button>
-            <button id="resetScoresBtn">Reset scores</button>
-          </div>
-        </div>
-
       </div>
 
       <aside class="side">
@@ -151,6 +142,8 @@
       <div id="roundViewCards" class="round-view-cards"></div>
     </div>
   </div>
+
+  <div id="winFx" class="fx hidden"></div>
 
   <div id="toast" class="toast hidden"></div>
 

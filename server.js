@@ -195,7 +195,7 @@ function finishRound(room) {
   if (room.history.length > 100) room.history.shift();
   room.discard.push(...r.played.map((x) => x.card));
   addLog(room, `🏆 ${win.name} won round ${r.n} with ${label(win.card)}`);
-  io.to(room.code).emit('round-result', { n: r.n, winner: win.name, card: label(win.card) });
+  io.to(room.code).emit('round-result', { n: r.n, winner: win.name, winnerId: win.playerId, card: label(win.card), played: r.played, winnerIdx: wi, suit: leadSuit(room) });
 
   room.round = freshRound(r.n + 1);
   // The winner starts the next round (or the next connected seat after them).
@@ -331,15 +331,25 @@ io.on('connection', (socket) => {
   });
 
   // ---- Host controls ----
-  socket.on('shuffle', ({ decks } = {}) => {
-    if (!isHost()) return fail('Only the host can shuffle');
-    room.settings.decks = Math.min(Math.max(parseInt(decks) || 1, 1), 4);
+  // End the match: announce the final standings, collect every card (hands,
+  // table, played rounds) into a fresh shuffled deck and reset all scores.
+  socket.on('end-match', ({ decks } = {}) => {
+    if (!isHost()) return fail('Only the host can end the match');
+    const standings = room.order
+      .map((id) => room.players.get(id))
+      .map((p) => ({ name: p.name, wins: p.wins || 0 }))
+      .sort((a, b) => b.wins - a.wins);
+    const top = standings[0]?.wins || 0;
+    const winners = top > 0 ? standings.filter((x) => x.wins === top).map((x) => x.name) : [];
+    const rounds = room.history.length;
+    room.settings.decks = Math.min(Math.max(parseInt(decks) || room.settings.decks || 1, 1), 4);
     collectAll(room);
-    // A new game starts the scores over: wins back to 0, round 1, no played rounds.
     for (const p of room.players.values()) p.wins = 0;
     room.history = [];
     room.round = freshRound(1);
-    addLog(room, `${player.name} started a new game: fresh shuffled deck (${room.deck.length} cards), scores reset`);
+    addLog(room, winners.length ? `🏁 Match over! ${winners.join(' & ')} won with ${top} round${top === 1 ? '' : 's'}` : '🏁 Match over (no rounds were finished)');
+    addLog(room, `All cards collected into a fresh shuffled deck (${room.deck.length} cards). Scores reset.`);
+    io.to(room.code).emit('match-over', { standings, winners, top, rounds });
     broadcast(room);
   });
 
@@ -374,16 +384,6 @@ io.on('connection', (socket) => {
       for (const id of seats) room.players.get(id).hand.push(room.deck.pop());
     }
     addLog(room, `${player.name} dealt ${count} card${count > 1 ? 's' : ''} to each of ${seats.length} players`);
-    broadcast(room);
-  });
-
-  socket.on('reset-scores', () => {
-    if (!isHost()) return;
-    for (const p of room.players.values()) p.wins = 0;
-    room.history = [];
-    room.lastRound = null;
-    room.round.n = 1;
-    addLog(room, `${player.name} reset the scores`);
     broadcast(room);
   });
 
