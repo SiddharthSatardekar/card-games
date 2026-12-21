@@ -232,6 +232,10 @@ function renderSeats(amHost) {
         <div class="info"><span class="name"></span><span class="count"></span></div>
         <div class="revealed"></div>
         <div class="host-tools"></div>`;
+      // Phones: host buttons stay hidden until you tap the player's profile
+      node.addEventListener('click', (e) => {
+        if (!e.target.closest('button')) node.classList.toggle('tools-open');
+      });
       seatNodes.set(p.id, node);
     }
     if (container.children[idx] !== node) container.insertBefore(node, container.children[idx] || null);

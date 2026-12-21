@@ -395,11 +395,7 @@ details.panel:not([open]) { gap: 0; }
   .topbar { flex-wrap: nowrap; overflow-x: auto; padding: 6px 8px; gap: 8px; }
   .topbar > * { flex: none; }
   .host-bar { flex-wrap: nowrap; }
-  .layout, .layout.side-hidden { display: flex; flex-direction: column; padding: 6px; gap: 6px; }
   .layout:not(.side-hidden) > .side { position: fixed; inset: 56px 8px auto auto; width: min(320px, 90vw); max-height: 70vh; z-index: 40; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.6); }
-  .players { flex: none; overflow-x: auto; overflow-y: hidden; }
-  .players .seats { display: flex; gap: 6px; }
-  .players .seat { flex: none; width: 118px; }
   .seat .video-box, .seat.has-video .video-box { height: 44px; aspect-ratio: auto; }
   .seat.has-video .video-box { height: 66px; }
   .seat .avatar { width: 30px; height: 30px; font-size: 14px; }
@@ -407,7 +403,6 @@ details.panel:not([open]) { gap: 0; }
   .seat .host-tools button { padding: 0 4px; font-size: 11px; }
   .seat .badge { font-size: 10px; padding: 1px 4px; }
   .seat .win-badge { font-size: 11px; }
-  .center { flex: 1; gap: 6px; }
   .table-row { flex-direction: column; gap: 6px; }
   .table-row .felt { flex: 1; border-width: 5px; padding: 8px; justify-content: flex-start; }
   .rounds-col { flex: none; padding: 4px 6px; flex-direction: row; align-items: center; }
@@ -440,4 +435,65 @@ details.panel:not([open]) { gap: 0; }
   .trick-wrap { flex: 1; min-width: 0; }
   .trick { gap: 8px 6px; }
   .trick-item .who { font-size: 10px; }
+}
+
+/* ===== Players always in a left column (every screen size) =====
+   Grid: players | table (and optional side panel); your hand spans the
+   full width underneath so cards get the most room. */
+.layout, .layout.side-hidden {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr) 300px;
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-areas: "players table side" "hand hand side";
+}
+.layout.side-hidden { grid-template-columns: 230px minmax(0, 1fr); grid-template-areas: "players table" "hand hand"; }
+.layout > .players { grid-area: players; }
+.layout > .side { grid-area: side; }
+.layout > .center { display: contents; }
+.center > .table-row { grid-area: table; }
+.center > .hand-area { grid-area: hand; min-width: 0; }
+
+@media (max-width: 900px) {
+  .layout, .layout.side-hidden { grid-template-columns: 96px minmax(0, 1fr); grid-template-areas: "players table" "hand hand"; padding: 6px; gap: 6px; }
+  .players { overflow-y: auto; overflow-x: hidden; }
+  .players .seats { grid-template-columns: 1fr; gap: 6px; }
+  .players .seat .info { flex-direction: column; align-items: flex-start; gap: 0; }
+  .players .seat .name { max-width: 100%; }
+  .players .seat .host-tools { gap: 2px; padding: 0 4px 4px; }
+  .players .seat .host-tools button { padding: 0 3px; font-size: 10px; }
+  .players .seat .badge.right { display: none; }
+  .players .seat .revealed .card { --card-w: 22px; --card-h: 32px; font-size: 8px; }
+}
+
+/* Compact one-line profile (camera off): round avatar beside name + tools */
+.players .seat:not(.has-video) {
+  display: grid; grid-template-columns: 42px minmax(0, 1fr);
+  grid-template-areas: "vid info" "vid tools" "rev rev";
+  column-gap: 8px; row-gap: 2px; padding: 6px 8px; align-items: center;
+}
+.players .seat:not(.has-video) .video-box { grid-area: vid; width: 42px; height: 42px; border-radius: 50%; overflow: visible; background: transparent; }
+.players .seat:not(.has-video) .avatar { width: 42px; height: 42px; font-size: 18px; }
+.players .seat:not(.has-video) .badges { inset: auto auto -4px -4px; right: auto; top: auto; }
+.players .seat:not(.has-video) .badge { font-size: 10px; padding: 0 3px; }
+.players .seat:not(.has-video) .badge.right { display: none; }
+.players .seat:not(.has-video) .win-badge { right: -8px; bottom: auto; top: -6px; font-size: 10px; padding: 0 5px; }
+.players .seat:not(.has-video) .info { grid-area: info; padding: 0; }
+.players .seat:not(.has-video) .host-tools { grid-area: tools; padding: 0; }
+.players .seat:not(.has-video) .revealed { grid-area: rev; padding: 2px 0 0; }
+.players .seat.turn .name::after { content: ' ⭐'; }
+
+@media (max-width: 900px) {
+  .players .seat:not(.has-video) { grid-template-columns: 1fr; grid-template-areas: "vid" "info" "tools" "rev"; padding: 4px; justify-items: center; text-align: center; }
+  .players .seat:not(.has-video) .video-box, .players .seat:not(.has-video) .avatar { width: 32px; height: 32px; font-size: 14px; }
+  .players .seat:not(.has-video) .info { align-items: center; }
+  .players .seat:not(.has-video) .host-tools { justify-content: center; }
+  .players .seat .name { font-size: 11px; }
+}
+
+@media (max-width: 900px) {
+  .players .seat .info { flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 0 4px; }
+  .players .seat .count { font-size: 10px; }
+  .players .seat .host-tools { display: none; }
+  .players .seat.tools-open .host-tools { display: flex; }
+  .players .seat { cursor: pointer; }
 }
