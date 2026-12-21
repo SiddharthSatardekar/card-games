@@ -125,7 +125,7 @@ function createRoom() {
     emptySince: null,
     round: freshRound(1),
     lastRound: null, // { n, played, winnerIdx, winnerName, suit }
-    history: [], // [{ n, winner, card }]
+    history: [], // finished rounds: [{ n, winner, card, played, winnerIdx, suit }]
   };
   rooms.set(code, room);
   return room;
@@ -191,7 +191,7 @@ function finishRound(room) {
   const winner = room.players.get(win.playerId);
   if (winner) winner.wins = (winner.wins || 0) + 1;
   room.lastRound = { n: r.n, played: r.played, winnerIdx: wi, winnerName: win.name, suit: leadSuit(room) };
-  room.history.push({ n: r.n, winner: win.name, card: label(win.card) });
+  room.history.push({ n: r.n, winner: win.name, card: label(win.card), played: r.played, winnerIdx: wi, suit: leadSuit(room) });
   if (room.history.length > 100) room.history.shift();
   room.discard.push(...r.played.map((x) => x.card));
   addLog(room, `🏆 ${win.name} won round ${r.n} with ${label(win.card)}`);
@@ -235,7 +235,7 @@ function publicState(room, viewerId) {
     },
     lastRound: room.lastRound,
     canDraw: me ? currentTurnId(room) === me.id && canDraw(room, me) : false,
-    history: room.history.slice(-15),
+    history: room.history.slice(-40),
     log: room.log.slice(-25),
     hand: me ? me.hand : [],
     players: room.order.map((id) => {

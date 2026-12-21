@@ -46,23 +46,27 @@
       <div class="center">
         <div id="seats" class="seats"></div>
 
-        <div id="lastRound" class="last-round hidden"></div>
-
-        <div class="felt">
-          <div id="roundStatus" class="round-status"></div>
-          <div id="turnBanner" class="turn-banner hidden"></div>
-          <div class="piles">
-            <div class="pile">
-              <div id="deckPile" class="card back stack" title="Click to draw a card"></div>
-              <div class="pile-label">Deck · <span id="deckCount">0</span></div>
-              <button id="drawBtn" class="primary">Draw a card</button>
+        <div class="table-row">
+          <div class="felt">
+            <div id="roundStatus" class="round-status"></div>
+            <div id="turnBanner" class="turn-banner hidden"></div>
+            <div class="piles">
+              <div class="pile">
+                <div id="deckPile" class="card back stack" title="Click to draw a card"></div>
+                <div class="pile-label">Deck · <span id="deckCount">0</span></div>
+                <button id="drawBtn" class="primary">Draw a card</button>
+              </div>
+              <div class="pile trick-wrap">
+                <div id="trick" class="trick"></div>
+                <div id="suitLabel" class="pile-label"></div>
+              </div>
             </div>
-            <div class="pile trick-wrap">
-              <div id="trick" class="trick"></div>
-              <div id="suitLabel" class="pile-label"></div>
-            </div>
+            <p id="ruleHint" class="rule-hint"></p>
           </div>
-          <p id="ruleHint" class="rule-hint"></p>
+          <div class="rounds-col">
+            <h3>Played rounds</h3>
+            <div id="roundStacks" class="round-stacks"></div>
+          </div>
         </div>
 
         <div class="hand-area">
@@ -116,10 +120,6 @@
             <li>When everyone has played, the <b>highest card of the opening suit</b> wins. A is highest, then K, Q, J, 10 … 2. Other suits can't win, even an Ace.</li>
           </ol>
         </details>
-        <div class="panel">
-          <h3>Scoreboard</h3>
-          <div id="scoreboard" class="scoreboard"></div>
-        </div>
         <details class="panel" id="activityPanel">
           <summary><h3>Activity</h3></summary>
           <div id="activityLog" class="activity-log"></div>
@@ -140,6 +140,15 @@
         <button id="permRetryBtn" class="primary">Try again</button>
       </div>
       <p class="muted">Voice and video are optional. You can keep playing without them.</p>
+    </div>
+  </div>
+
+  <div id="roundView" class="modal round-view hidden">
+    <div class="round-view-box">
+      <button id="roundViewClose" class="close" title="Close">✕</button>
+      <h3 id="roundViewTitle"></h3>
+      <p id="roundViewSub" class="muted"></p>
+      <div id="roundViewCards" class="round-view-cards"></div>
     </div>
   </div>
 

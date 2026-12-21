@@ -9,12 +9,12 @@ Play cards online with friends, with voice and video chat.
 3. The first card of the round is the **opening card** (highlighted). Its suit must be followed.
 4. If you hold that suit you must play it. If you don't, you may draw from the deck as many times as you like, then play any card.
 5. When everyone has played, the **highest card of the opening suit** wins the round (A, K, Q, J, 10 … 2). Cards of other suits can't win, even an Ace.
-6. The winner gets a point on the scoreboard and the next round starts automatically.
+6. The winner's win count goes up on their profile picture and the next round starts automatically.
 
 ## What it does
 
 - **Rooms:** Create a table and share the 5-letter code or the invite link.
-- **The table:** Each played card shows who played it. The opening card is marked OPENING, the card currently winning glows green, and the last round's result stays on screen.
+- **The table:** Each played card shows who played it. The opening card is marked OPENING, the card currently winning glows green, and every finished round is stacked as a little pile beside the table — click one to see its cards (who played what, the opening card and the winner).
 - **Guidance:** A hint under the table says what you can do on your turn; cards you're not allowed to play are greyed out.
 - **Host controls:** new game (collect all & shuffle, 1–4 decks), deal N cards each or the whole deck, mix the deck, put played cards back into the deck when it runs low, choose who starts a round, skip a stuck player's turn, reorder seats, make someone else host, remove a player, reset scores.
 - **Players:** see only your own cards, sort or drag to rearrange, pass a card to someone, show your hand to everyone.

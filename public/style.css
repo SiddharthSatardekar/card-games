@@ -208,20 +208,51 @@ label.check { cursor: pointer; }
 .trick-item.offsuit .card { opacity: .7; }
 .rule-hint { text-align: center; margin: 14px 0 0; font-size: 15px; color: #fff; }
 .rule-hint b { color: var(--accent); }
-.last-round { background: #2a2410; border: 2px solid var(--accent); border-radius: 12px; padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; }
-.last-round h3 { margin: 0; font-size: 16px; color: var(--accent); }
-.last-round .mini { display: flex; flex-wrap: wrap; gap: 10px; }
-.last-round .trick-item { --card-w: 40px; --card-h: 58px; }
-.last-round .trick-item .card { font-size: 11px; }
 .hand .card.blocked { opacity: .35; cursor: not-allowed; }
 .hand .card.blocked:hover { transform: none; }
 .rules ol { margin: 0; padding-left: 18px; font-size: 13px; color: #d5eadc; display: flex; flex-direction: column; gap: 5px; }
 .rules b { color: var(--accent); }
-.scoreboard { font-size: 14px; display: flex; flex-direction: column; gap: 4px; }
-.scoreboard .score-row { display: flex; justify-content: space-between; }
-.scoreboard .score-row.leader b { color: var(--accent); }
-.scoreboard .history { margin-top: 6px; border-top: 1px solid var(--line); padding-top: 6px; font-size: 12px; color: var(--muted); max-height: 120px; overflow-y: auto; }
-.seat .wins { color: var(--accent); font-weight: 700; margin-left: 4px; }
+.seat .win-badge { position: absolute; right: 6px; bottom: 6px; background: var(--accent); color: #1b1b1b; font-weight: 800; font-size: 13px; border-radius: 12px; padding: 1px 8px; box-shadow: 0 2px 6px rgba(0,0,0,.5); z-index: 2; }
+.seat .win-badge.bump { animation: bump .6s ease; }
+@keyframes bump { 0% { transform: scale(1); } 40% { transform: scale(1.5); } 100% { transform: scale(1); } }
+
+/* Table + played rounds side by side */
+.table-row { display: flex; gap: 12px; align-items: stretch; }
+.table-row .felt { flex: 1; min-width: 0; }
+.rounds-col { width: 170px; flex: none; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.rounds-col h3 { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); }
+.round-stacks { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; max-height: 330px; padding: 4px 2px; }
+.round-stacks .none { font-size: 12px; color: var(--muted); }
+.stack-btn { display: flex; align-items: center; gap: 10px; padding: 6px 8px; text-align: left; background: #0f2219; }
+.stack-btn:hover:not(:disabled) { background: #1d3a2a; }
+.stack-btn.fresh { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(244,197,66,.35); }
+.mini-stack { position: relative; width: 40px; height: 52px; flex: none; }
+.mini-stack span { position: absolute; width: 32px; height: 44px; border-radius: 4px; background: repeating-linear-gradient(45deg, #8b1e2b 0 4px, #a3283a 4px 8px); border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.5); }
+.mini-stack span:nth-child(1) { left: 0; top: 6px; transform: rotate(-8deg); }
+.mini-stack span:nth-child(2) { left: 4px; top: 3px; transform: rotate(-2deg); }
+.mini-stack span:nth-child(3) { left: 8px; top: 0; transform: rotate(6deg); }
+.stack-btn .stack-text { display: flex; flex-direction: column; font-size: 12px; line-height: 1.3; min-width: 0; }
+.stack-btn .stack-text b { font-size: 13px; }
+.stack-btn .stack-text span { color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Round view popup with open-up animation */
+.round-view-box { position: relative; background: #13251c; border: 2px solid var(--accent); border-radius: 14px; padding: 18px 20px 22px; max-width: 640px; width: 100%; box-shadow: 0 20px 50px rgba(0,0,0,.6); animation: popIn .25s ease; }
+.round-view-box h3 { margin: 0 30px 4px 0; color: var(--accent); }
+.round-view-box .muted { margin: 0 0 16px; color: var(--muted); font-size: 14px; }
+.round-view-box .close { position: absolute; top: 10px; right: 10px; padding: 2px 8px; }
+.round-view-cards { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; padding-top: 10px; }
+.round-view-cards .trick-item { animation: dealOut .45s cubic-bezier(.2,.8,.3,1.2) both; }
+@keyframes popIn { from { transform: scale(.85); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes dealOut { from { transform: translateY(30px) rotate(-12deg) scale(.4); opacity: 0; } to { transform: none; opacity: 1; } }
+.trick-item.winner .card { box-shadow: 0 0 0 4px #3ddc84, 0 0 18px rgba(61,220,132,.6); }
+.trick-item .tag.win { background: #3ddc84; color: #0b2014; top: auto; bottom: 22px; }
+
+@media (max-width: 900px) {
+  .table-row { flex-direction: column; }
+  .rounds-col { width: auto; }
+  .round-stacks { flex-direction: row; overflow-x: auto; max-height: none; }
+  .stack-btn { flex: none; }
+}
 .seat .drew { color: #7ff0ad; margin-left: 4px; }
 
 /* Collapsible side panels */

@@ -150,7 +150,7 @@ function render() {
   renderHand();
   renderGiveSelect();
   renderLog();
-  renderScoreboard();
+  renderRoundStacks();
 
   const me = playerById(state.you);
   $('revealBtn').textContent = me?.revealed ? 'Hide my hand' : 'Show my hand';
@@ -172,6 +172,7 @@ function renderSeats(amHost) {
           <div class="avatar"></div>
           <video autoplay playsinline muted class="hidden"></video>
           <div class="badges"><span class="badge left"></span><span class="badge right"></span></div>
+          <span class="win-badge hidden" title="Rounds won"></span>
         </div>
         <div class="info"><span class="name"></span><span class="count"></span></div>
         <div class="revealed"></div>
@@ -187,7 +188,7 @@ function renderSeats(amHost) {
     node.querySelector('.name').textContent = `${p.id === state.hostId ? '👑 ' : ''}${p.name}${isMe ? ' (you)' : ''}`;
     const played = state.round.played.some((x) => x.playerId === p.id);
     node.querySelector('.count').innerHTML = p.connected
-      ? `🂠 ${p.cardCount}${played ? '<span class="drew" title="Has played this round">✓</span>' : ''}${p.wins ? `<span class="wins" title="Rounds won">🏆${p.wins}</span>` : ''}`
+      ? `🂠 ${p.cardCount}${played ? '<span class="drew" title="Has played this round">✓</span>' : ''}`
       : 'offline';
     const link = isMe || !p.connected ? null : rtc.linkState(p.socketId);
     const badLink = link === 'failed' || link === 'disconnected';
@@ -195,6 +196,20 @@ function renderSeats(amHost) {
     node.querySelector('.badge.left').title = badLink ? 'Voice/video could not connect to this player (network blocked it)' : '';
     node.querySelector('.badge.right').textContent = state.turnId === p.id ? '⭐ turn' : '';
     node.querySelector('.badge.right').classList.toggle('hidden', state.turnId !== p.id);
+
+    // Wins badge on the profile picture (pops when it goes up)
+    const wb = node.querySelector('.win-badge');
+    wb.classList.toggle('hidden', !p.wins);
+    if (wb.dataset.wins !== String(p.wins)) {
+      if (wb.dataset.wins !== undefined && p.wins > Number(wb.dataset.wins)) {
+        wb.classList.remove('bump');
+        void wb.offsetWidth;
+        wb.classList.add('bump');
+      }
+      wb.dataset.wins = String(p.wins);
+      wb.textContent = `🏆 ${p.wins}`;
+      wb.title = `${p.wins} round${p.wins === 1 ? '' : 's'} won`;
+    }
 
     // Video
     const video = node.querySelector('video');
@@ -273,17 +288,6 @@ function renderTable() {
 
   const connected = state.players.filter((p) => p.connected);
   $('roundStatus').textContent = `Round ${r.n} · ${r.played.length}/${connected.length} played`;
-
-  // Last round result
-  const lr = state.lastRound;
-  const box = $('lastRound');
-  box.classList.toggle('hidden', !lr);
-  if (lr) {
-    const win = lr.played[lr.winnerIdx];
-    box.innerHTML = `<h3>🏆 ${escapeHtml(lr.winnerName)} won round ${lr.n} with ${win.card.rank}${{ S: '♠', H: '♥', D: '♦', C: '♣' }[win.card.suit]} (highest ${SUIT_NAMES[lr.suit]})</h3><div class="mini"></div>`;
-    const mini = box.querySelector('.mini');
-    lr.played.forEach((x, i) => mini.appendChild(trickItem(x, i, lr.winnerIdx, lr.suit)));
-  }
 
   // What should I do now?
   const hint = $('ruleHint');
@@ -388,20 +392,55 @@ function renderGiveSelect() {
     });
 }
 
-function renderScoreboard() {
-  const rows = [...state.players].sort((a, b) => b.wins - a.wins);
-  const top = rows[0]?.wins || 0;
-  const history = [...state.history].reverse();
-  $('scoreboard').innerHTML =
-    rows
-      .map((p) => `<div class="score-row ${top > 0 && p.wins === top ? 'leader' : ''}"><span>${escapeHtml(p.name)}</span><b>${p.wins} win${p.wins === 1 ? '' : 's'}</b></div>`)
-      .join('') +
-    `<div class="history">${
-      history.length
-        ? history.map((h) => `<div>Round ${h.n}: 🏆 ${escapeHtml(h.winner)} (${h.card})</div>`).join('')
-        : 'No rounds finished yet. The highest card of the opening suit wins each round.'
-    }</div>`;
+// Finished rounds, newest first, as little face-down piles beside the table.
+let lastSeenRound = 0;
+function renderRoundStacks() {
+  const box = $('roundStacks');
+  const rounds = [...state.history].reverse();
+  if (!rounds.length) {
+    box.innerHTML = '<div class="none">Finished rounds will stack up here. Click one to see its cards.</div>';
+    return;
+  }
+  const newest = rounds[0].n;
+  box.innerHTML = '';
+  rounds.forEach((h) => {
+    const b = document.createElement('button');
+    b.className = 'stack-btn';
+    if (h.n === newest && newest !== lastSeenRound) b.classList.add('fresh');
+    b.title = 'Show the cards from this round';
+    b.innerHTML = `<div class="mini-stack"><span></span><span></span><span></span></div>
+      <div class="stack-text"><b>Round ${h.n}</b><span>🏆 ${escapeHtml(h.winner)}</span><small>${escapeHtml(h.card)} · ${h.played.length} cards</small></div>`;
+    b.onclick = () => {
+      if (h.n === newest) lastSeenRound = newest;
+      b.classList.remove('fresh');
+      openRoundView(h);
+    };
+    box.appendChild(b);
+  });
 }
+
+function openRoundView(h) {
+  $('roundViewTitle').textContent = `Round ${h.n}: 🏆 ${h.winner} won with ${h.card}`;
+  $('roundViewSub').textContent = `Opening suit: ${SUIT_NAMES[h.suit]}. Cards in the order they were played.`;
+  const wrap = $('roundViewCards');
+  wrap.innerHTML = '';
+  h.played.forEach((x, i) => {
+    const item = trickItem(x, i, -1, h.suit);
+    if (i === h.winnerIdx) {
+      item.classList.add('winner');
+      const t = document.createElement('span');
+      t.className = 'tag win';
+      t.textContent = 'WINNER';
+      item.appendChild(t);
+    }
+    item.style.animationDelay = `${i * 0.12}s`;
+    wrap.appendChild(item);
+  });
+  $('roundView').classList.remove('hidden');
+}
+$('roundViewClose').onclick = () => $('roundView').classList.add('hidden');
+$('roundView').onclick = (e) => e.target === $('roundView') && $('roundView').classList.add('hidden');
+document.addEventListener('keydown', (e) => e.key === 'Escape' && $('roundView').classList.add('hidden'));
 
 function renderLog() {
   const log = $('activityLog');
