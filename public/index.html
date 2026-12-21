@@ -31,10 +31,12 @@
     <header class="topbar">
       <div class="room">
         Table <strong id="roomCode">-----</strong>
+        <span id="gameChip" class="game-chip" title="Game being played">🎴 Default</span>
         <button id="copyLinkBtn" class="small" title="Copy invite link">Copy invite link</button>
       </div>
       <div id="hostBar" class="host-bar hidden">
         <span class="host-tag" title="Only you (the host) see these controls">👑 Host</span>
+        <select id="gameSelect" class="hb-select game-select" title="Which game are you playing? Each game has its own rules. Changing it starts a fresh game."></select>
         <div class="hb-deal" title="How many cards to deal to each player">
           <input id="dealCount" type="number" min="1" value="7" aria-label="Cards each" />
           <button id="dealBtn" class="hb" title="Deal this many cards to every player">🃏<small>Deal</small></button>
@@ -102,14 +104,8 @@
 
       <aside class="side">
         <details class="panel rules" id="rulesPanel">
-          <summary><h3>How to play</h3></summary>
-          <ol>
-            <li>Players take turns in seat order. The round winner starts the next round.</li>
-            <li>On your turn, play <b>one card</b> to the table. Your turn ends when you play.</li>
-            <li>The first card of the round is the <b>opening card</b>. Its suit must be followed.</li>
-            <li>If you have that suit, you must play it. If not, you may draw from the deck (as many as you like), then play any card.</li>
-            <li>When everyone has played, the <b>highest card of the opening suit</b> wins. A is highest, then K, Q, J, 10 … 2. Other suits can't win, even an Ace.</li>
-          </ol>
+          <summary><h3>How to play · <span id="rulesGameName">Default</span></h3></summary>
+          <ol id="rulesList"></ol>
         </details>
         <details class="panel" id="activityPanel">
           <summary><h3>Activity</h3></summary>

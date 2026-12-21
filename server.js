@@ -56,13 +56,60 @@ function label(c) {
   return `${c.rank}${s}`;
 }
 
-// ---------- Game rules ----------
-// A round: starting with the leader, each player in seat order plays exactly
-// one card to the table. The first card sets the suit. Players must follow
-// that suit if they hold it; if they don't, they may draw from the deck as
-// many times as they like, then play any card. When everyone has played, the
-// highest card of the opening suit wins the round (A high). Off-suit cards
-// never win. The winner starts the next round.
+// ---------- Game types ----------
+// Each game is a small set of rules. A round always works the same way:
+// starting with the leader, each player in seat order plays exactly one card;
+// when everyone has played, the winner scores and starts the next round.
+//   mustFollow: players holding the opening suit must play it
+//   draw: 'noSuit' = may draw only when you can't follow the opening suit
+//         'any'    = may draw on your turn as often as you like
+//   win:  'highLead' = highest card of the opening suit
+//         'lowLead'  = lowest card of the opening suit
+//         'highAny'  = highest card of any suit (first played wins a tie)
+const GAMES = {
+  default: {
+    name: 'Default',
+    mustFollow: true,
+    draw: 'noSuit',
+    win: 'highLead',
+    rules: [
+      'Players take turns in seat order. The round winner starts the next round.',
+      'On your turn, play <b>one card</b> to the table. Your turn ends when you play.',
+      'The first card of the round is the <b>opening card</b>. Its suit must be followed.',
+      'If you have that suit, you must play it. If not, you may draw from the deck (as many as you like), then play any card.',
+      'When everyone has played, the <b>highest card of the opening suit</b> wins. A is highest, then K, Q, J, 10 … 2. Other suits can\'t win, even an Ace.',
+    ],
+  },
+  lowest: {
+    name: 'Lowest wins',
+    mustFollow: true,
+    draw: 'noSuit',
+    win: 'lowLead',
+    rules: [
+      'Players take turns in seat order. The round winner starts the next round.',
+      'On your turn, play <b>one card</b>. The first card of the round sets the suit.',
+      'If you have that suit, you must play it. If not, you may draw from the deck (as many as you like), then play any card.',
+      'When everyone has played, the <b>lowest card of the opening suit</b> wins. 2 is lowest, A is highest. Other suits can\'t win.',
+    ],
+  },
+  highest: {
+    name: 'Highest card (any suit)',
+    mustFollow: false,
+    draw: 'any',
+    win: 'highAny',
+    rules: [
+      'Players take turns in seat order. The round winner starts the next round.',
+      'On your turn you may draw from the deck as many times as you like, then play <b>one card</b>. Any suit is allowed.',
+      'When everyone has played, the <b>highest card</b> wins, whatever its suit. A is highest, then K, Q, J, 10 … 2.',
+      'If two cards tie (e.g. two Kings), the one played first wins.',
+    ],
+  },
+};
+const GAME_LIST = Object.entries(GAMES).map(([id, g]) => ({ id, name: g.name }));
+
+function game(room) {
+  return GAMES[room.settings.game] || GAMES.default;
+}
 
 function leadSuit(room) {
   return room.round.played[0]?.card.suit || null;
@@ -70,24 +117,37 @@ function leadSuit(room) {
 
 // Index into round.played of the card currently winning, or -1.
 function winningIndex(room) {
+  const g = game(room);
   const suit = leadSuit(room);
+  const v = (i) => RANK_VALUE[room.round.played[i].card.rank];
   let best = -1;
   room.round.played.forEach((p, i) => {
-    if (p.card.suit !== suit) return;
-    if (best < 0 || RANK_VALUE[p.card.rank] > RANK_VALUE[room.round.played[best].card.rank]) best = i;
+    if (g.win !== 'highAny' && p.card.suit !== suit) return;
+    if (best < 0) best = i;
+    else if (g.win === 'lowLead' ? v(i) < v(best) : v(i) > v(best)) best = i;
   });
   return best;
+}
+
+// Short description of why the winning card wins, e.g. "highest Hearts ♥".
+function winReason(room) {
+  const g = game(room);
+  const suit = leadSuit(room);
+  if (g.win === 'highAny') return 'highest card';
+  return `${g.win === 'lowLead' ? 'lowest' : 'highest'} ${SUIT_NAME[suit]}`;
 }
 
 function canDraw(room, p) {
   if (room.deck.length === 0) return false;
   if (p.hand.length === 0) return true;
+  if (game(room).draw === 'any') return true;
   const suit = leadSuit(room);
   if (!suit) return false; // the leader plays from their hand
   return !p.hand.some((c) => c.suit === suit);
 }
 
 function cardAllowed(room, p, card) {
+  if (!game(room).mustFollow) return true;
   const suit = leadSuit(room);
   if (!suit) return true;
   if (card.suit === suit) return true;
@@ -119,7 +179,7 @@ function createRoom() {
     order: [], // playerIds in seat order
     deck: shuffle(buildDeck(1)),
     discard: [], // cards from finished rounds
-    settings: { decks: 1 },
+    settings: { decks: 1, game: 'default' },
     turnIndex: 0,
     log: [],
     emptySince: null,
@@ -191,11 +251,12 @@ function finishRound(room) {
   const winner = room.players.get(win.playerId);
   if (winner) winner.wins = (winner.wins || 0) + 1;
   room.lastRound = { n: r.n, played: r.played, winnerIdx: wi, winnerName: win.name, suit: leadSuit(room) };
-  room.history.push({ n: r.n, winner: win.name, card: label(win.card), played: r.played, winnerIdx: wi, suit: leadSuit(room) });
+  const reason = winReason(room);
+  room.history.push({ n: r.n, winner: win.name, card: label(win.card), played: r.played, winnerIdx: wi, suit: leadSuit(room), reason, suitMatters: game(room).win !== 'highAny' });
   if (room.history.length > 100) room.history.shift();
   room.discard.push(...r.played.map((x) => x.card));
   addLog(room, `🏆 ${win.name} won round ${r.n} with ${label(win.card)}`);
-  io.to(room.code).emit('round-result', { n: r.n, winner: win.name, winnerId: win.playerId, card: label(win.card), played: r.played, winnerIdx: wi, suit: leadSuit(room) });
+  io.to(room.code).emit('round-result', { n: r.n, winner: win.name, winnerId: win.playerId, card: label(win.card), played: r.played, winnerIdx: wi, suit: leadSuit(room), reason, suitMatters: game(room).win !== 'highAny' });
 
   room.round = freshRound(r.n + 1);
   // The winner starts the next round (or the next connected seat after them).
@@ -224,6 +285,8 @@ function publicState(room, viewerId) {
     you: viewerId,
     turnId: currentTurnId(room),
     settings: room.settings,
+    game: { id: room.settings.game, ...game(room) },
+    games: GAME_LIST,
     deckCount: room.deck.length,
     discardCount: room.discard.length,
     round: {
@@ -344,6 +407,19 @@ io.on('connection', (socket) => {
     room.round = freshRound(1);
     addLog(room, `🏁 ${player.name} ended the game. All cards are back in a fresh shuffled deck (${room.deck.length} cards) and scores are reset.`);
     io.to(room.code).emit('match-over', {});
+    broadcast(room);
+  });
+
+  socket.on('set-game', ({ game: id } = {}) => {
+    if (!isHost()) return fail('Only the host can choose the game');
+    if (!GAMES[id] || id === room.settings.game) return;
+    room.settings.game = id;
+    collectAll(room);
+    for (const p of room.players.values()) p.wins = 0;
+    room.history = [];
+    room.round = freshRound(1);
+    addLog(room, `🎴 ${player.name} switched the game to "${GAMES[id].name}". Cards collected and scores reset.`);
+    io.to(room.code).emit('game-changed', { name: GAMES[id].name });
     broadcast(room);
   });
 

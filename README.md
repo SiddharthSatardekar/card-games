@@ -16,6 +16,11 @@ Play cards online with friends, with voice and video chat.
 - **Rooms:** Create a table and share the 5-letter code or the invite link.
 - **The table:** Each played card shows who played it. The opening card is marked OPENING, the card currently winning glows green, and every finished round is stacked as a little pile beside the table — click one to see its cards (who played what, the opening card and the winner).
 - **Guidance:** A hint under the table says what you can do on your turn; cards you're not allowed to play are greyed out.
+- **Game types:** the host picks the game from a list in the toolbar; everyone sees the game's name next to the table code, and "How to play" shows that game's rules. Switching game collects all cards and resets scores. Games so far:
+  - **Default:** follow the opening suit (draw if you can't); highest card of the opening suit wins.
+  - **Lowest wins:** same as Default, but the lowest card of the opening suit wins.
+  - **Highest card (any suit):** no need to follow suit, draw any time on your turn; the highest card of any suit wins (first played wins a tie).
+  New games are added in `GAMES` at the top of `server.js`.
 - **Host toolbar (top bar, host only):** icon buttons to deal N cards each or the whole deck, mix the deck, refill it from played cards, skip a stuck player's turn, pick 1–4 packs, and **End game** (asks to confirm, then collects every card including hands into a fresh deck and resets all scores). On seats the host can also reorder players, choose who starts a round, make someone else host or remove a player.
 - **Celebrations & sounds:** when a round ends a winner banner pops with confetti and the cards fly into the played-rounds pile; cards animate as they're dealt and played; sounds for dealing, drawing, selecting a card, cards landing on the table, your turn and wins (🔊 button to mute).
 - **Players:** see only your own cards, sort or drag to rearrange, pass a card to someone, show your hand to everyone.

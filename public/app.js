@@ -104,6 +104,7 @@ socket.on('connect', () => {
 socket.on('error-msg', (m) => toast(m));
 socket.on('round-result', (r) => playRoundFx(r));
 socket.on('match-over', (m) => playMatchFx(m));
+socket.on('game-changed', ({ name }) => { Sfx.play('deal'); toast(`🎴 Now playing: ${name}. Cards collected and scores reset.`, 'info'); });
 socket.on('kicked', () => {
   alert('The host removed you from the table.');
   leave();
@@ -159,10 +160,20 @@ function render() {
   banner.classList.toggle('mine', myTurn);
   banner.textContent = myTurn ? "⭐ It's your turn!" : `${tp ? tp.name : '?'}'s turn`;
 
+  // Which game, and its rules
+  $('gameChip').textContent = `🎴 ${state.game.name}`;
+  $('rulesGameName').textContent = state.game.name;
+  $('rulesList').innerHTML = state.game.rules.map((x) => `<li>${x}</li>`).join('');
+
   // Host toolbar (top bar)
   $('hostBar').classList.toggle('hidden', !amHost);
   if (amHost) {
     if (document.activeElement !== $('decksSelect')) $('decksSelect').value = String(state.settings.decks);
+    const gs = $('gameSelect');
+    if (gs.options.length !== state.games.length) {
+      gs.innerHTML = state.games.map((x) => `<option value="${x.id}">🎴 ${escapeHtml(x.name)}</option>`).join('');
+    }
+    if (document.activeElement !== gs) gs.value = state.game.id;
     const canSkip = !myTurn && !!tp;
     $('skipTurnBtn').disabled = !canSkip;
     $('skipTurnBtn').title = canSkip ? `Skip ${tp.name}'s turn` : 'Skip the current player\'s turn (not available on your own turn)';
@@ -285,7 +296,7 @@ function trickItem(x, i, winIdx, suit) {
   item.className = 'trick-item';
   if (i === 0) item.classList.add('opening');
   if (i === winIdx) item.classList.add('leading');
-  else if (x.card.suit !== suit) item.classList.add('offsuit');
+  else if (suit && x.card.suit !== suit) item.classList.add('offsuit');
   if (i === 0) {
     const tag = document.createElement('span');
     tag.className = 'tag';
@@ -308,13 +319,19 @@ function renderTable() {
     trick.innerHTML = '<div class="empty">Opening card goes here</div>';
   } else {
     r.played.forEach((x, i) => {
-      const item = trickItem(x, i, r.winningIdx, r.leadSuit);
+      const item = trickItem(x, i, r.winningIdx, state.game.win === 'highAny' ? null : r.leadSuit);
       if (i >= freshPlayedFrom) item.classList.add('drop-in');
       trick.appendChild(item);
     });
     freshPlayedFrom = Infinity; // animate once
   }
-  $('suitLabel').innerHTML = r.leadSuit ? `Suit to follow: <b>${SUIT_NAMES[r.leadSuit]}</b>` : 'Table';
+  const g = state.game;
+  const suitMatters = g.win !== 'highAny';
+  $('suitLabel').innerHTML = !r.leadSuit
+    ? 'Table'
+    : suitMatters
+      ? `${g.mustFollow ? 'Suit to follow' : 'Opening suit'}: <b>${SUIT_NAMES[r.leadSuit]}</b>${g.win === 'lowLead' ? ' · lowest wins' : ''}`
+      : 'Any suit · <b>highest card wins</b>';
 
   const connected = state.players.filter((p) => p.connected);
   $('roundStatus').textContent = `Round ${r.n} · ${r.played.length}/${connected.length} played`;
@@ -328,8 +345,10 @@ function renderTable() {
     hint.innerHTML = tp ? `Waiting for <b>${escapeHtml(tp.name)}</b> to ${r.played.length ? 'play' : 'open the round'}…` : '';
   } else if (!state.hand.length) {
     hint.innerHTML = state.deckCount ? 'You have no cards. <b>Draw from the deck</b>.' : 'You have no cards left.';
+  } else if (state.game.draw === 'any') {
+    hint.innerHTML = `Your turn: you may <b>draw from the deck</b> (as many as you like), then <b>play any card</b>. ${state.game.win === 'highAny' ? 'Highest card wins, any suit.' : ''}`;
   } else if (!suit) {
-    hint.innerHTML = 'You start this round: <b>play any card</b>. Its suit is the one everyone must follow.';
+    hint.innerHTML = `You start this round: <b>play any card</b>. Its suit is the one everyone must follow${state.game.win === 'lowLead' ? ' — and the <b>lowest</b> card of it wins' : ''}.`;
   } else if (hasSuit) {
     hint.innerHTML = `You have ${SUIT_NAMES[suit]}, so you <b>must play a ${SUIT_NAMES[suit]} card</b>.`;
   } else {
@@ -338,6 +357,7 @@ function renderTable() {
 }
 
 function cardBlocked(c) {
+  if (!state.game.mustFollow) return false;
   const suit = state.round.leadSuit;
   if (state.turnId !== state.you || !suit || c.suit === suit) return false;
   return state.hand.some((x) => x.suit === suit);
@@ -461,11 +481,11 @@ function renderRoundStacks() {
 
 function openRoundView(h) {
   $('roundViewTitle').textContent = `Round ${h.n}: 🏆 ${h.winner} won with ${h.card}`;
-  $('roundViewSub').textContent = `Opening suit: ${SUIT_NAMES[h.suit]}. Cards in the order they were played.`;
+  $('roundViewSub').textContent = `${h.reason ? 'Won as the ' + h.reason : 'Opening suit: ' + SUIT_NAMES[h.suit]}. Cards in the order they were played.`;
   const wrap = $('roundViewCards');
   wrap.innerHTML = '';
   h.played.forEach((x, i) => {
-    const item = trickItem(x, i, -1, h.suit);
+    const item = trickItem(x, i, -1, h.suitMatters === false ? null : h.suit);
     if (i === h.winnerIdx) {
       item.classList.add('winner');
       const t = document.createElement('span');
@@ -534,6 +554,16 @@ function orderedSelection() {
 }
 
 // Host
+$('gameSelect').onchange = (e) => {
+  const id = e.target.value;
+  const name = state.games.find((x) => x.id === id)?.name;
+  const inProgress = state.players.some((p) => p.cardCount > 0 || p.wins > 0) || state.history.length || state.round.played.length;
+  if (inProgress && !confirm(`Switch the game to "${name}"?\n\nThis ends the current game: all cards go back into the deck and scores reset to 0.`)) {
+    e.target.value = state.game.id;
+    return;
+  }
+  socket.emit('set-game', { game: id });
+};
 $('endMatchBtn').onclick = () => {
   if (!confirm('Are you sure you want to end the game?\n\nAll cards (everyone\'s hands too) go back into the deck and all scores reset to 0.')) return;
   socket.emit('end-match', { decks: $('decksSelect').value });
@@ -1097,13 +1127,13 @@ function playRoundFx(r) {
     <div class="fx-stage">
       <div class="poof"></div>
       <div class="fx-banner">${me ? '🎉 You win' : `🏆 ${escapeHtml(r.winner)} wins`} round ${r.n}!</div>
-      <div class="fx-sub">with ${escapeHtml(r.card)} — highest ${SUIT_NAMES[r.suit]}</div>
+      <div class="fx-sub">with ${escapeHtml(r.card)} — ${escapeHtml(r.reason || 'highest ' + SUIT_NAMES[r.suit])}</div>
       <div class="fx-cards"></div>
       <div class="fx-skip">tap to skip</div>
     </div>`;
   const row = fx.querySelector('.fx-cards');
   const items = r.played.map((x, i) => {
-    const item = trickItem(x, i, -1, r.suit);
+    const item = trickItem(x, i, -1, r.suitMatters === false ? null : r.suit);
     if (i === r.winnerIdx) {
       item.classList.add('winner', 'fx-win');
       const t = document.createElement('span');

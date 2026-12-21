@@ -129,6 +129,9 @@ button.media .level i { display: block; height: 100%; width: 0; background: #7ff
 .seat .revealed .card { --card-w: 30px; --card-h: 44px; font-size: 10px; }
 .seat.speaking { border-color: #3ddc84; box-shadow: 0 0 0 3px rgba(61,220,132,.35); }
 
+.game-chip { font-size: 12px; background: #1b3326; border: 1px solid var(--line); border-radius: 12px; padding: 3px 10px; color: #d5eadc; white-space: nowrap; }
+.game-select { font-weight: 600; max-width: 190px; }
+
 /* Host toolbar (top bar, host only) */
 .host-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; background: #2a2410; border: 1px solid #5c4d1a; border-radius: 12px; padding: 4px 8px; }
 .host-tag { font-size: 12px; font-weight: 700; color: var(--accent); margin-right: 2px; white-space: nowrap; }
