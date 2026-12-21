@@ -34,17 +34,32 @@
         <button id="copyLinkBtn" class="small" title="Copy invite link">Copy invite link</button>
       </div>
       <div class="media-controls">
-        <button id="micBtn" class="media off" title="Microphone">🎤 <span>Mic off</span></button>
-        <button id="camBtn" class="media off" title="Camera">📷 <span>Camera off</span></button>
+        <button id="micBtn" class="media off" title="Microphone">🎤 <span class="lbl">Mic off</span><span class="level"><i id="micLevel"></i></span></button>
+        <select id="micSelect" class="mic-select hidden" title="Choose microphone"></select>
+        <button id="camBtn" class="media off" title="Camera">📷 <span class="lbl">Camera off</span></button>
         <button id="leaveBtn" class="small danger">Leave</button>
       </div>
     </header>
 
+    <button id="soundBanner" class="sound-banner hidden">🔊 Sound is paused by your browser. Click here to hear the other players.</button>
     <main class="layout">
       <div class="center">
         <div id="seats" class="seats"></div>
 
+        <div id="roundPanel" class="round-panel hidden">
+          <h3 id="roundTitle"></h3>
+          <p id="roundWaiting" class="muted"></p>
+          <div id="roundHost" class="hidden">
+            <div id="roundChoices" class="round-choices"></div>
+            <div class="round-options">
+              <label class="check"><input type="checkbox" id="roundReshuffle" checked /> Collect all cards &amp; shuffle a fresh deck for the next round</label>
+              <button id="roundKeepBtn">Not yet, keep playing</button>
+            </div>
+          </div>
+        </div>
+
         <div class="felt">
+          <div id="roundStatus" class="round-status"></div>
           <div id="turnBanner" class="turn-banner hidden"></div>
           <div class="piles">
             <div class="pile">
@@ -96,11 +111,19 @@
             <button id="tableToDeckBtn">Shuffle table back into deck</button>
             <label class="check"><input type="checkbox" id="turnModeCheck" /> Take turns</label>
           </div>
+          <div class="host-row">
+            <button id="pickWinnerBtn">🏆 End round &amp; pick winner</button>
+            <button id="resetScoresBtn">Reset scores</button>
+          </div>
         </div>
 
       </div>
 
       <aside class="side">
+        <div class="panel">
+          <h3>Scoreboard</h3>
+          <div id="scoreboard" class="scoreboard"></div>
+        </div>
         <div class="panel">
           <h3>Activity</h3>
           <div id="activityLog" class="activity-log"></div>

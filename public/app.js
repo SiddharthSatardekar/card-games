@@ -102,6 +102,7 @@ socket.on('connect', () => {
 });
 
 socket.on('error-msg', (m) => toast(m));
+socket.on('round-result', ({ n, winner }) => toast(winner ? `🏆 ${winner} won round ${n}!` : `Round ${n} ended with no winner`, 'info'));
 socket.on('kicked', () => {
   alert('The host removed you from the table.');
   leave();
@@ -153,6 +154,8 @@ function render() {
   renderHand();
   renderGiveSelect();
   renderLog();
+  renderRound(amHost);
+  renderScoreboard();
 
   const me = playerById(state.you);
   $('revealBtn').textContent = me?.revealed ? 'Hide my hand' : 'Show my hand';
@@ -187,8 +190,14 @@ function renderSeats(amHost) {
     node.classList.toggle('offline', !p.connected);
     node.querySelector('.avatar').textContent = (p.name[0] || '?').toUpperCase();
     node.querySelector('.name').textContent = `${p.id === state.hostId ? '👑 ' : ''}${p.name}${isMe ? ' (you)' : ''}`;
-    node.querySelector('.count').textContent = p.connected ? `🂠 ${p.cardCount}` : 'offline';
-    node.querySelector('.badge.left').textContent = p.media.mic ? '🎤' : '🔇';
+    const drew = state.round.drawn.includes(p.id);
+    node.querySelector('.count').innerHTML = p.connected
+      ? `🂠 ${p.cardCount}${drew ? '<span class="drew" title="Has drawn this round">✓</span>' : ''}${p.wins ? `<span class="wins" title="Rounds won">🏆${p.wins}</span>` : ''}`
+      : 'offline';
+    const link = isMe || !p.connected ? null : rtc.linkState(p.socketId);
+    const badLink = link === 'failed' || link === 'disconnected';
+    node.querySelector('.badge.left').textContent = badLink ? '⚠ no voice link' : p.media.mic ? '🎤' : '🔇';
+    node.querySelector('.badge.left').title = badLink ? 'Voice/video could not connect to this player (network blocked it)' : '';
     node.querySelector('.badge.right').textContent = state.turnId === p.id ? '⭐ turn' : '';
     node.querySelector('.badge.right').classList.toggle('hidden', state.turnId !== p.id);
 
@@ -329,6 +338,52 @@ function renderGiveSelect() {
     });
 }
 
+function renderRound(amHost) {
+  const r = state.round;
+  const seats = state.players.filter((p) => p.connected);
+  const drawnCount = seats.filter((p) => r.drawn.includes(p.id)).length;
+  $('roundStatus').textContent = `Round ${r.n} · ${drawnCount}/${seats.length} have drawn`;
+
+  $('roundPanel').classList.toggle('hidden', !r.ready);
+  if (!r.ready) return;
+  const host = playerById(state.hostId);
+  $('roundTitle').textContent = `🏆 Round ${r.n} is over. Who won?`;
+  $('roundWaiting').textContent = amHost
+    ? 'Decide together by your game\'s rules (show hands if needed), then pick the winner:'
+    : `Waiting for ${host ? host.name : 'the host'} to pick the winner…`;
+  $('roundHost').classList.toggle('hidden', !amHost);
+  if (!amHost) return;
+  const choices = $('roundChoices');
+  choices.innerHTML = '';
+  state.players.forEach((p) => {
+    const b = document.createElement('button');
+    b.className = 'primary';
+    b.textContent = `${p.name}${p.id === state.you ? ' (you)' : ''}`;
+    b.onclick = () => socket.emit('round-winner', { playerId: p.id, reshuffle: $('roundReshuffle').checked });
+    choices.appendChild(b);
+  });
+  const none = document.createElement('button');
+  none.className = 'nobody';
+  none.textContent = 'Nobody / tie';
+  none.onclick = () => socket.emit('round-winner', { playerId: null, reshuffle: $('roundReshuffle').checked });
+  choices.appendChild(none);
+}
+
+function renderScoreboard() {
+  const rows = [...state.players].sort((a, b) => b.wins - a.wins);
+  const top = rows[0]?.wins || 0;
+  const history = [...state.history].reverse();
+  $('scoreboard').innerHTML =
+    rows
+      .map((p) => `<div class="score-row ${top > 0 && p.wins === top ? 'leader' : ''}"><span>${escapeHtml(p.name)}</span><b>${p.wins} win${p.wins === 1 ? '' : 's'}</b></div>`)
+      .join('') +
+    `<div class="history">${
+      history.length
+        ? history.map((h) => `<div>Round ${h.n}: ${h.winner ? '🏆 ' + escapeHtml(h.winner) : 'no winner'}</div>`).join('')
+        : 'No rounds finished yet. When everyone has drawn, the host picks the winner.'
+    }</div>`;
+}
+
 function renderLog() {
   const log = $('activityLog');
   const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 30;
@@ -385,6 +440,9 @@ $('dealBtn').onclick = () => socket.emit('deal', { count: $('dealCount').value }
 $('dealAllBtn').onclick = () => socket.emit('deal', { count: 0 });
 $('reshuffleBtn').onclick = () => socket.emit('reshuffle-deck');
 $('tableToDeckBtn').onclick = () => socket.emit('table-to-deck');
+$('roundKeepBtn').onclick = () => socket.emit('round-dismiss');
+$('pickWinnerBtn').onclick = () => socket.emit('round-open');
+$('resetScoresBtn').onclick = () => confirm('Reset everyone\'s wins to 0 and start again from round 1?') && socket.emit('reset-scores');
 $('turnModeCheck').onchange = (e) => socket.emit('settings', { turnMode: e.target.checked });
 
 // Top bar
@@ -449,11 +507,13 @@ const rtc = (() => {
       peer.stream.addTrack(e.track);
       if (e.track.kind === 'audio') {
         peer.audio.srcObject = new MediaStream([e.track]);
-        peer.audio.play().catch(() => {});
+        playAudio(peer.audio);
+        peer.meter = makeMeter(e.track);
       }
       render();
     };
     pc.onconnectionstatechange = () => {
+      render();
       if (pc.connectionState === 'failed') {
         // try again from our side
         if (initiator) restart(id);
@@ -483,6 +543,7 @@ const rtc = (() => {
     if (!p) return;
     p.pc.close();
     p.audio.remove();
+    p.meter?.stop();
     peers.delete(id);
   }
 
@@ -544,13 +605,114 @@ const rtc = (() => {
     socket.emit('media', { mic: micTrack?.readyState === 'live' && micTrack.enabled, cam: camTrack?.readyState === 'live' });
   }
 
+  // ---- Sound playback ----
+  // Browsers block sound until the person has clicked on the page. After a
+  // refresh we rejoin automatically (no click), so retry on the first click.
+  let soundBlocked = false;
+  function playAudio(el) {
+    el.play().then(
+      () => {},
+      () => {
+        soundBlocked = true;
+        $('soundBanner').classList.remove('hidden');
+      }
+    );
+  }
+  function unlockSound() {
+    audioCtx()?.resume?.();
+    if (!soundBlocked) return;
+    soundBlocked = false;
+    $('soundBanner').classList.add('hidden');
+    for (const p of peers.values()) playAudio(p.audio);
+  }
+  ['click', 'keydown', 'touchstart'].forEach((ev) => document.addEventListener(ev, unlockSound, true));
+
+  // ---- Voice level meters (who is talking) ----
+  let ctx = null;
+  function audioCtx() {
+    if (!ctx && window.AudioContext) ctx = new AudioContext();
+    return ctx;
+  }
+  function makeMeter(track) {
+    const c = audioCtx();
+    if (!c) return null;
+    try {
+      const src = c.createMediaStreamSource(new MediaStream([track]));
+      const an = c.createAnalyser();
+      an.fftSize = 512;
+      src.connect(an);
+      const buf = new Uint8Array(an.fftSize);
+      return {
+        level() {
+          an.getByteTimeDomainData(buf);
+          let sum = 0;
+          for (const v of buf) sum += (v - 128) * (v - 128);
+          return Math.min(1, Math.sqrt(sum / buf.length) / 40);
+        },
+        stop() { src.disconnect(); },
+      };
+    } catch {
+      return null;
+    }
+  }
+  let localMeter = null;
+  setInterval(() => {
+    if (!state) return;
+    const micLive = micTrack?.readyState === 'live' && micTrack.enabled;
+    const myLevel = micLive && localMeter ? localMeter.level() : 0;
+    $('micLevel').style.width = `${Math.round(myLevel * 100)}%`;
+    for (const p of state.players) {
+      const node = seatNodes.get(p.id);
+      if (!node) continue;
+      const lvl = p.id === state.you ? myLevel : p.media.mic ? peers.get(p.socketId)?.meter?.level() || 0 : 0;
+      node.classList.toggle('speaking', lvl > 0.12);
+    }
+  }, 150);
+
+  // ---- Microphone picker (e.g. Bluetooth headset vs built-in mic) ----
+  async function fillMicList() {
+    try {
+      const devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput' && d.deviceId);
+      const sel = $('micSelect');
+      const current = micTrack?.getSettings().deviceId;
+      sel.innerHTML = devices.map((d, i) => `<option value="${d.deviceId}">${escapeHtml(d.label || `Microphone ${i + 1}`)}</option>`).join('');
+      if (current) sel.value = current;
+      sel.classList.toggle('hidden', devices.length < 2);
+    } catch {
+      /* ignore */
+    }
+  }
+  navigator.mediaDevices?.addEventListener?.('devicechange', () => micTrack && fillMicList());
+
+  function useMicTrack(track) {
+    micTrack?.stop();
+    localMeter?.stop();
+    micTrack = track;
+    localMeter = makeMeter(track);
+    micTrack.onended = () => { micTrack = null; localMeter?.stop(); localMeter = null; replaceAll('audio', null); updateButtons(); announceMedia(); };
+    replaceAll('audio', micTrack);
+  }
+
+  $('micSelect').onchange = async (e) => {
+    const deviceId = e.target.value;
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: deviceId }, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      useMicTrack(s.getAudioTracks()[0]);
+      toast(`Using ${e.target.selectedOptions[0].textContent}`, 'info');
+    } catch {
+      toast('Could not switch to that microphone.');
+    }
+    updateButtons();
+    announceMedia();
+  };
+
   function updateButtons() {
     const micOn = micTrack?.readyState === 'live' && micTrack.enabled;
     const camOn = camTrack?.readyState === 'live';
     $('micBtn').className = `media ${micOn ? 'on' : 'off'}`;
-    $('micBtn').querySelector('span').textContent = micOn ? 'Mic on' : 'Mic off';
+    $('micBtn').querySelector('span.lbl').textContent = micOn ? 'Mic on' : 'Mic off';
     $('camBtn').className = `media ${camOn ? 'on' : 'off'}`;
-    $('camBtn').querySelector('span').textContent = camOn ? 'Camera on' : 'Camera off';
+    $('camBtn').querySelector('span.lbl').textContent = camOn ? 'Camera on' : 'Camera off';
   }
 
   // Ask the browser for one device. Returns { track } or { error: { text, help } }.
@@ -584,9 +746,8 @@ const rtc = (() => {
     } else {
       const { track, error } = await getDevice('audio');
       if (error) return showPermissionHelp(error, toggleMic);
-      micTrack = track;
-      micTrack.onended = () => { micTrack = null; replaceAll('audio', null); updateButtons(); announceMedia(); };
-      replaceAll('audio', micTrack);
+      useMicTrack(track);
+      fillMicList();
     }
     updateButtons();
     announceMedia();
@@ -633,6 +794,9 @@ const rtc = (() => {
       camTrack?.stop();
     },
     announceMedia,
+    linkState(socketId) {
+      return peers.get(socketId)?.pc.connectionState || null;
+    },
     streamFor(socketId) {
       return peers.get(socketId)?.stream || null;
     },

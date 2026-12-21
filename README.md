@@ -18,6 +18,8 @@ Play cards online with friends, with voice and video chat.
   - Sort your hand, or drag cards to rearrange them.
   - Show your hand to everyone, and end your turn.
 - **Voice and video (optional):** Anyone can join without a camera or mic. Use the Mic and Camera buttons to turn them on or off at any time; video appears on your seat. If the browser has blocked them, a popup explains how to unblock them on that device. An activity log shows every move. There is no text chat.
+- **Rounds & scores:** When every player has drawn a card, the host gets a "Who won?" panel and picks the winner (or "Nobody / tie") — you decide by your own game's rules. Wins are kept on a scoreboard with round history. The host can also end a round early or reset scores.
+- **Voice helpers:** A level bar on the Mic button shows your mic is picking you up, seats glow green when someone talks, you can pick which microphone to use (e.g. a Bluetooth headset), and a seat shows "no voice link" if the network blocked the connection.
 - **Refresh-safe:** If you reload the page or your connection drops, you rejoin with the same cards.
 
 ## Run on your computer

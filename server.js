@@ -77,6 +77,9 @@ function createRoom() {
     turnIndex: 0,
     log: [],
     emptySince: null,
+    // Rounds: once every connected player has drawn, the host picks the winner.
+    round: { n: 1, drawn: new Set(), dismissed: false, forced: false },
+    history: [], // [{ n, winner }] newest last
   };
   rooms.set(code, room);
   return room;
@@ -105,6 +108,23 @@ function advanceTurn(room) {
   }
 }
 
+function newRound(room) {
+  room.round = { n: room.round.n + 1, drawn: new Set(), dismissed: false, forced: false };
+}
+
+function roundReady(room) {
+  const seats = connectedOrder(room);
+  if (room.round.forced) return true;
+  if (room.round.dismissed || seats.length === 0) return false;
+  return seats.every((id) => room.round.drawn.has(id));
+}
+
+function markDrawn(room, player) {
+  const wasReady = roundReady(room);
+  room.round.drawn.add(player.id);
+  if (!wasReady && roundReady(room)) addLog(room, `Everyone has drawn. Waiting for the host to pick the winner of round ${room.round.n}`);
+}
+
 function publicState(room, viewerId) {
   const me = room.players.get(viewerId);
   return {
@@ -114,6 +134,8 @@ function publicState(room, viewerId) {
     turnId: currentTurnId(room),
     settings: room.settings,
     deckCount: room.deck.length,
+    round: { n: room.round.n, drawn: [...room.round.drawn], ready: roundReady(room) },
+    history: room.history.slice(-15),
     table: room.table.slice(-30),
     tableCount: room.table.length,
     log: room.log.slice(-25),
@@ -126,6 +148,7 @@ function publicState(room, viewerId) {
         socketId: p.socketId,
         connected: p.connected,
         cardCount: p.hand.length,
+        wins: p.wins || 0,
         revealed: p.revealed ? p.hand : null,
         media: p.media,
       };
@@ -212,6 +235,9 @@ io.on('connection', (socket) => {
     room.settings.jokers = !!jokers;
     collectAll(room);
     room.turnIndex = 0;
+    room.round.drawn = new Set();
+    room.round.dismissed = false;
+    room.round.forced = false;
     addLog(room, `${player.name} collected all cards and shuffled a fresh deck (${room.deck.length} cards)`);
     broadcast(room);
   });
@@ -249,6 +275,48 @@ io.on('connection', (socket) => {
       for (const id of seats) room.players.get(id).hand.push(room.deck.pop());
     }
     addLog(room, `${player.name} dealt ${count} card${count > 1 ? 's' : ''} to each of ${seats.length} players`);
+    broadcast(room);
+  });
+
+  // ---- Rounds & scores ----
+  socket.on('round-winner', ({ playerId, reshuffle }) => {
+    if (!isHost()) return fail('Only the host can pick the winner');
+    const winner = playerId ? room.players.get(playerId) : null;
+    const n = room.round.n;
+    if (winner) winner.wins = (winner.wins || 0) + 1;
+    room.history.push({ n, winner: winner ? winner.name : null });
+    if (room.history.length > 100) room.history.shift();
+    addLog(room, winner ? `🏆 ${winner.name} won round ${n}` : `Round ${n} ended with no winner`);
+    io.to(room.code).emit('round-result', { n, winner: winner ? winner.name : null });
+    newRound(room);
+    if (reshuffle) {
+      collectAll(room);
+      room.turnIndex = 0;
+      addLog(room, `All cards collected and a fresh deck shuffled for round ${room.round.n}`);
+    }
+    broadcast(room);
+  });
+
+  socket.on('round-open', () => {
+    if (!isHost()) return;
+    room.round.forced = true;
+    broadcast(room);
+  });
+
+  socket.on('round-dismiss', () => {
+    if (!isHost()) return;
+    room.round.forced = false;
+    room.round.dismissed = true;
+    addLog(room, `${player.name} chose to keep playing round ${room.round.n}`);
+    broadcast(room);
+  });
+
+  socket.on('reset-scores', () => {
+    if (!isHost()) return;
+    for (const p of room.players.values()) p.wins = 0;
+    room.history = [];
+    room.round = { n: 1, drawn: new Set(), dismissed: false, forced: false };
+    addLog(room, `${player.name} reset the scores`);
     broadcast(room);
   });
 
@@ -318,6 +386,7 @@ io.on('connection', (socket) => {
     if (!myTurnOk()) return;
     if (room.deck.length === 0) return fail('The deck is empty');
     player.hand.push(room.deck.pop());
+    markDrawn(room, player);
     addLog(room, `${player.name} drew a card from the deck`);
     broadcast(room);
   });
@@ -328,6 +397,7 @@ io.on('connection', (socket) => {
     const top = room.table.pop();
     if (!top) return fail('The table is empty');
     player.hand.push(top.card);
+    markDrawn(room, player);
     addLog(room, `${player.name} picked up ${label(top.card)} from the table`);
     broadcast(room);
   });
