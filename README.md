@@ -1,6 +1,6 @@
 # Card Table
 
-Play cards online with friends, face to face over video and voice.
+Play cards online with friends, with voice and video chat.
 
 ## What it does
 
@@ -17,7 +17,7 @@ Play cards online with friends, face to face over video and voice.
   - Pass cards to another player or put them at the bottom of the deck.
   - Sort your hand, or drag cards to rearrange them.
   - Show your hand to everyone, and end your turn.
-- **Video and voice are required:** Players must allow camera and microphone access to join. Everyone's video appears on their seat, and an activity log shows every move. There is no text chat.
+- **Voice and video (optional):** Anyone can join without a camera or mic. Use the Mic and Camera buttons to turn them on or off at any time; video appears on your seat. If the browser has blocked them, a popup explains how to unblock them on that device. An activity log shows every move. There is no text chat.
 - **Refresh-safe:** If you reload the page or your connection drops, you rejoin with the same cards.
 
 ## Run on your computer

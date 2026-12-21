@@ -58,14 +58,7 @@ async function join(code) {
     $('nameInput').focus();
     return;
   }
-  // Camera and mic are required to sit at the table.
   $('lobbyError').textContent = '';
-  $('permHelp').classList.add('hidden');
-  const mediaError = await rtc.acquire();
-  if (mediaError) {
-    showPermissionHelp(mediaError);
-    return;
-  }
   localStorage.setItem('ct-name', name);
   sessionStorage.setItem('ct-name', name);
   const storedFor = code ? sessionStorage.getItem(`ct-player-${code}`) : null;
@@ -548,55 +541,80 @@ const rtc = (() => {
   }
 
   function announceMedia() {
-    socket.emit('media', { mic: micTrack?.readyState === 'live', cam: camTrack?.readyState === 'live' });
+    socket.emit('media', { mic: micTrack?.readyState === 'live' && micTrack.enabled, cam: camTrack?.readyState === 'live' });
   }
 
-  function showProblem(msg) {
-    const badge = $('liveBadge');
-    badge.textContent = `⚠ ${msg}`;
-    badge.classList.add('problem');
-    toast(msg);
+  function updateButtons() {
+    const micOn = micTrack?.readyState === 'live' && micTrack.enabled;
+    const camOn = camTrack?.readyState === 'live';
+    $('micBtn').className = `media ${micOn ? 'on' : 'off'}`;
+    $('micBtn').querySelector('span').textContent = micOn ? 'Mic on' : 'Mic off';
+    $('camBtn').className = `media ${camOn ? 'on' : 'off'}`;
+    $('camBtn').querySelector('span').textContent = camOn ? 'Camera on' : 'Camera off';
   }
 
-  // Ask for camera + mic. Returns { text, help } on failure, or null when both are on.
-  async function acquire() {
-    if (micTrack && camTrack && micTrack.readyState === 'live' && camTrack.readyState === 'live') return null;
-    if (isInAppBrowser() && !navigator.mediaDevices?.getUserMedia) return { text: 'Camera and mic do not work inside this app.', help: 'inapp' };
-    if (!window.RTCPeerConnection || !navigator.mediaDevices?.getUserMedia) return { text: 'This browser cannot do video calls.', help: 'unsupported' };
+  // Ask the browser for one device. Returns { track } or { error: { text, help } }.
+  async function getDevice(kind) {
+    const label = kind === 'audio' ? 'microphone' : 'camera';
+    if (!window.RTCPeerConnection || !navigator.mediaDevices?.getUserMedia) {
+      return { error: isInAppBrowser() ? { text: `The ${label} does not work inside this app.`, help: 'inapp' } : { text: 'This browser cannot do voice or video calls.', help: 'unsupported' } };
+    }
     try {
-      const s = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-        video: { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 15 } },
-      });
-      micTrack = s.getAudioTracks()[0];
-      camTrack = s.getVideoTracks()[0];
-      if (!micTrack || !camTrack) {
-        s.getTracks().forEach((t) => t.stop());
-        micTrack = camTrack = null;
-        return { text: 'Both a camera and a microphone are needed to play.', help: 'missing' };
-      }
-      localStream = new MediaStream([camTrack]);
-      micTrack.onended = () => { showProblem('Your microphone stopped. Reload the page to reconnect.'); announceMedia(); };
-      camTrack.onended = () => { showProblem('Your camera stopped. Reload the page to reconnect.'); announceMedia(); };
-      replaceAll('audio', micTrack);
-      replaceAll('video', camTrack);
-      return null;
+      const constraints = kind === 'audio'
+        ? { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }
+        : { video: { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 15 } } };
+      const s = await navigator.mediaDevices.getUserMedia(constraints);
+      return { track: s.getTracks()[0] };
     } catch (e) {
-      micTrack = camTrack = null;
       if (e.name === 'NotAllowedError' || e.name === 'SecurityError') {
         // Chrome says "Permission denied by system" when the computer's own settings block the browser.
-        if (/system/i.test(e.message || '')) return { text: 'Your computer is blocking this browser from using the camera and mic.', help: 'system' };
-        if (isInAppBrowser()) return { text: 'Camera and mic do not work inside this app.', help: 'inapp' };
-        return { text: 'Camera and microphone are blocked for this site.', help: 'blocked' };
+        if (/system/i.test(e.message || '')) return { error: { text: `Your computer is blocking this browser from using the ${label}.`, help: 'system' } };
+        if (isInAppBrowser()) return { error: { text: `The ${label} does not work inside this app.`, help: 'inapp' } };
+        return { error: { text: `The ${label} is blocked for this site.`, help: 'blocked' } };
       }
-      if (e.name === 'NotFoundError' || e.name === 'OverconstrainedError') return { text: 'No camera or microphone found. Both are needed to play.', help: 'missing' };
-      if (e.name === 'NotReadableError' || e.name === 'AbortError') return { text: 'Your camera or mic is being used by another app (like Zoom, Meet or FaceTime).', help: 'busy' };
-      return { text: 'Could not turn on your camera and microphone.', help: 'blocked' };
+      if (e.name === 'NotFoundError' || e.name === 'OverconstrainedError') return { error: { text: `No ${label} found on this device.`, help: 'missing' } };
+      if (e.name === 'NotReadableError' || e.name === 'AbortError') return { error: { text: `Your ${label} is being used by another app (like Zoom, Meet or FaceTime).`, help: 'busy' } };
+      return { error: { text: `Could not turn on your ${label}.`, help: 'blocked' } };
     }
   }
 
+  async function toggleMic() {
+    if (micTrack?.readyState === 'live') {
+      micTrack.enabled = !micTrack.enabled; // quick mute / unmute
+    } else {
+      const { track, error } = await getDevice('audio');
+      if (error) return showPermissionHelp(error, toggleMic);
+      micTrack = track;
+      micTrack.onended = () => { micTrack = null; replaceAll('audio', null); updateButtons(); announceMedia(); };
+      replaceAll('audio', micTrack);
+    }
+    updateButtons();
+    announceMedia();
+  }
+
+  async function toggleCam() {
+    if (camTrack?.readyState === 'live') {
+      camTrack.stop(); // turns the camera light off
+      camTrack = null;
+      localStream = new MediaStream();
+      replaceAll('video', null);
+    } else {
+      const { track, error } = await getDevice('video');
+      if (error) return showPermissionHelp(error, toggleCam);
+      camTrack = track;
+      localStream = new MediaStream([camTrack]);
+      camTrack.onended = () => { camTrack = null; localStream = new MediaStream(); replaceAll('video', null); updateButtons(); announceMedia(); render(); };
+      replaceAll('video', camTrack);
+    }
+    updateButtons();
+    announceMedia();
+    render();
+  }
+
+  $('micBtn').onclick = toggleMic;
+  $('camBtn').onclick = toggleCam;
+
   return {
-    acquire,
     start() {
       if (started) return;
       started = true;
@@ -645,14 +663,14 @@ function permissionSteps(help) {
   const { os, browser } = detectDevice();
   if (help === 'inapp') {
     return [
-      'You opened the link inside another app (like Instagram, WhatsApp or Facebook).',
+      'You opened the link inside another app (like Instagram, WhatsApp or Facebook). You can still play, but voice and video need a real browser.',
       os === 'ios' ? 'Tap ••• or the share icon, then choose <b>Open in Safari</b>.' : 'Tap ⋮ (top right), then choose <b>Open in Chrome</b> or <b>Open in browser</b>.',
-      'Join the table from there.',
+      'Open the table link from there.',
     ];
   }
   if (help === 'unsupported') return ['Open this link in <b>Chrome</b>, <b>Safari</b>, <b>Edge</b> or <b>Firefox</b>.'];
   if (help === 'busy') return ['Close other apps that use the camera (Zoom, Google Meet, FaceTime, Teams…) or other tabs on a video call.', 'Then press <b>Try again</b>.'];
-  if (help === 'missing') return ['Plug in or turn on a camera and microphone, or switch to a phone or laptop that has them.', 'Then press <b>Try again</b>.'];
+  if (help === 'missing') return ['Plug in or turn it on, or play without it — voice and video are optional.', 'Then press <b>Try again</b>.'];
   if (help === 'system') {
     if (os === 'mac') return ['Open <b>System Settings → Privacy &amp; Security → Camera</b> and turn on your browser.', 'Do the same under <b>Microphone</b>.', 'Quit the browser completely (⌘Q), open it again and come back to this link.'];
     if (os === 'windows') return ['Open <b>Settings → Privacy &amp; security → Camera</b> and turn on <b>Let desktop apps access your camera</b>.', 'Do the same under <b>Microphone</b>.', 'Restart the browser and come back to this link.'];
@@ -661,55 +679,52 @@ function permissionSteps(help) {
   if (os === 'ios' && browser === 'safari') return [
     'Tap <b>aA</b> (or the page icon) in the address bar → <b>Website Settings</b>.',
     'Set <b>Camera</b> and <b>Microphone</b> to <b>Allow</b> (or Ask).',
-    'Press <b>Reload page</b> below, then join again.',
+    'Press <b>Reload page</b> below (you keep your seat and cards), then turn it on again.',
     'Still blocked? Open the iPhone <b>Settings app → Apps → Safari</b> and set Camera and Microphone to Allow.',
   ];
   if (os === 'ios') return [
     `Open the iPhone <b>Settings app</b>, find <b>${browser === 'chrome' ? 'Chrome' : browser === 'firefox' ? 'Firefox' : 'your browser'}</b> in the app list.`,
     'Turn on <b>Camera</b> and <b>Microphone</b>.',
-    'Come back here, press <b>Reload page</b>, then join again.',
+    'Come back here, press <b>Reload page</b>, then turn it on again.',
   ];
   if (os === 'android') return [
     'Tap the icon to the left of the web address (🔒 or ⚙).',
     'Tap <b>Permissions</b> (or Site settings) and turn on <b>Camera</b> and <b>Microphone</b>.',
-    'Press <b>Reload page</b> below, then join again.',
+    'Press <b>Reload page</b> below (you keep your seat and cards), then turn it on again.',
     'Still blocked? Open the phone <b>Settings → Apps → Chrome → Permissions</b> and allow Camera and Microphone.',
   ];
   if (browser === 'safari') return [
     'In the menu bar, click <b>Safari → Settings for this website…</b>',
     'Set <b>Camera</b> and <b>Microphone</b> to <b>Allow</b>.',
-    'Press <b>Reload page</b> below, then join again.',
+    'Press <b>Reload page</b> below (you keep your seat and cards), then turn it on again.',
   ];
   if (browser === 'firefox') return [
     'Click the crossed-out camera / mic icon in the address bar.',
     'Remove the <b>Blocked</b> entries for Camera and Microphone.',
-    'Press <b>Reload page</b> below, then join again and click <b>Allow</b>.',
+    'Press <b>Reload page</b> below, turn it on again and click <b>Allow</b>.',
   ];
   return [
     'Click the icon at the left of the address bar (🔒 or the sliders icon).',
     'Turn on <b>Camera</b> and <b>Microphone</b> (or open Site settings and set both to <b>Allow</b>).',
-    'Press <b>Reload page</b> below, then join again.',
+    'Press <b>Reload page</b> below (you keep your seat and cards), then turn it on again.',
   ];
 }
 
-function showPermissionHelp({ text, help }) {
-  $('lobbyError').textContent = text;
+let retryMedia = null;
+function showPermissionHelp({ text, help }, retry) {
+  retryMedia = retry;
+  $('permTitle').textContent = text;
   $('permSteps').innerHTML = permissionSteps(help).map((x) => `<li>${x}</li>`).join('');
   $('permHelp').classList.remove('hidden');
 }
 
-$('permRetryBtn').onclick = () => ($('codeInput').value.trim() ? $('joinBtn') : $('createBtn')).click();
-$('permReloadBtn').onclick = () => location.reload();
-
-// Tell players up front if the browser has already blocked the camera or mic.
-(async () => {
-  try {
-    const [cam, mic] = await Promise.all(['camera', 'microphone'].map((name) => navigator.permissions.query({ name })));
-    if (cam.state === 'denied' || mic.state === 'denied') showPermissionHelp({ text: 'Camera or microphone is blocked for this site, so the browser will not ask again.', help: 'blocked' });
-  } catch {
-    /* some browsers can't report this; we find out when the player joins */
-  }
-})();
+$('permRetryBtn').onclick = () => {
+  $('permHelp').classList.add('hidden');
+  retryMedia?.();
+};
+$('permReloadBtn').onclick = () => location.reload(); // you rejoin with the same cards
+$('permCloseBtn').onclick = () => $('permHelp').classList.add('hidden');
+$('permHelp').onclick = (e) => e.target === $('permHelp') && $('permHelp').classList.add('hidden');
 
 // Refreshed the page while in a room? Jump straight back in.
 if (params.get('room') && sessionStorage.getItem(`ct-player-${params.get('room').toUpperCase()}`) && $('nameInput').value) {

@@ -12,8 +12,7 @@
   <section id="lobby" class="screen">
     <div class="lobby-card">
       <h1><span class="suit red">♥</span> Card Table <span class="suit">♠</span></h1>
-      <p class="sub">Play cards with friends online, face to face.</p>
-      <p class="notice">📷 🎤 Your camera and microphone are required to join. Your browser will ask for permission.</p>
+      <p class="sub">Play cards with friends online, with voice and video chat.</p>
       <label>Your name
         <input id="nameInput" maxlength="20" placeholder="e.g. Sid" autocomplete="nickname" />
       </label>
@@ -24,14 +23,6 @@
         <button id="joinBtn" class="big">Join</button>
       </div>
       <p id="lobbyError" class="error"></p>
-      <div id="permHelp" class="perm-help hidden">
-        <p><b>The browser won't show the "Allow" popup again once camera or mic was blocked.</b> Here's how to turn them on:</p>
-        <ol id="permSteps"></ol>
-        <div class="row">
-          <button id="permReloadBtn">Reload page</button>
-          <button id="permRetryBtn" class="primary">Try again</button>
-        </div>
-      </div>
     </div>
   </section>
 
@@ -43,7 +34,8 @@
         <button id="copyLinkBtn" class="small" title="Copy invite link">Copy invite link</button>
       </div>
       <div class="media-controls">
-        <span id="liveBadge" class="live-badge">● Live: camera &amp; mic on</span>
+        <button id="micBtn" class="media off" title="Microphone">🎤 <span>Mic off</span></button>
+        <button id="camBtn" class="media off" title="Camera">📷 <span>Camera off</span></button>
         <button id="leaveBtn" class="small danger">Leave</button>
       </div>
     </header>
@@ -117,6 +109,20 @@
     </main>
     <div id="audioSink" class="hidden"></div>
   </section>
+
+  <div id="permHelp" class="modal hidden">
+    <div class="perm-help">
+      <button id="permCloseBtn" class="close" title="Close">✕</button>
+      <p class="perm-title" id="permTitle"></p>
+      <p>Browsers only show the "Allow" popup once. If it was blocked or closed, here's how to turn it on:</p>
+      <ol id="permSteps"></ol>
+      <div class="row">
+        <button id="permReloadBtn">Reload page</button>
+        <button id="permRetryBtn" class="primary">Try again</button>
+      </div>
+      <p class="muted">Voice and video are optional. You can keep playing without them.</p>
+    </div>
+  </div>
 
   <div id="toast" class="toast hidden"></div>
 
