@@ -127,11 +127,14 @@ const GAMES = {
     draw: 'noSuit',
     win: 'highLead',
     teams: true,
+    hukum: true, // first off-suit card played sets the trump suit for the game
     rules: [
       'Played in <b>two teams</b> by alternate seats: seats 1, 3, 5… against seats 2, 4, 6…. It needs an even number of players; with an odd number the host picks someone to sit out (🪑 on their seat).',
       'The host deals <b>all the cards</b> (📚 Deal all).',
       'Players take turns in seat order. Play <b>one card</b>; the first card sets the suit and you must follow it if you can.',
-      'The <b>highest card of the opening suit</b> wins the hand (A high). The winner takes the cards for their team and starts the next hand.',
+      'If you have no card of the opening suit, play any card. The <b>first time</b> anyone does this, that card\'s suit becomes <b>Hukum</b> (trump) for the rest of the game.',
+      'A <b>Hukum</b> card beats every other suit, even an Ace. If several Hukum cards are played, the highest Hukum wins (A high).',
+      'Otherwise the <b>highest card of the opening suit</b> wins the hand. The winner takes the cards for their team and starts the next hand.',
       'When all cards are played, the team that captured the <b>most 10s</b> wins: 3 or 4 tens wins, 2 each is a tie.',
     ],
   },
@@ -161,7 +164,9 @@ function leadSuit(room) {
 // Index into round.played of the card currently winning, or -1.
 function winningIndex(room) {
   const g = game(room);
-  const suit = leadSuit(room);
+  const trump = g.hukum ? room.trump : null;
+  // A Hukum (trump) card beats every other suit: compare Hukum cards only.
+  const suit = trump && room.round.played.some((p) => p.card.suit === trump) ? trump : leadSuit(room);
   const v = (i) => RANK_VALUE[room.round.played[i].card.rank];
   let best = -1;
   room.round.played.forEach((p, i) => {
@@ -175,6 +180,10 @@ function winningIndex(room) {
 // Short description of why the winning card wins, e.g. "highest Hearts ♥".
 function winReason(room) {
   const g = game(room);
+  const wi = winningIndex(room);
+  if (g.hukum && room.trump && wi >= 0 && room.round.played[wi].card.suit === room.trump && leadSuit(room) !== room.trump) {
+    return `highest Hukum ${SUIT_NAME[room.trump]}`;
+  }
   const suit = leadSuit(room);
   if (g.win === 'highAny') return 'highest card';
   return `${g.win === 'lowLead' ? 'lowest' : 'highest'} ${SUIT_NAME[suit]}`;
@@ -228,6 +237,7 @@ function createRoom() {
     emptySince: null,
     round: freshRound(1),
     teamTens: [0, 0], // team games: 10s captured by team A and team B
+    trump: null, // Mendi Coat: Hukum suit, set by the first off-suit card
     lastRound: null, // { n, played, winnerIdx, winnerName, suit }
     history: [], // finished rounds: [{ n, winner, card, played, winnerIdx, suit }]
   };
@@ -310,7 +320,7 @@ function finishRound(room) {
   if (winner) winner.wins = (winner.wins || 0) + 1;
   room.lastRound = { n: r.n, played: r.played, winnerIdx: wi, winnerName: win.name, suit: leadSuit(room) };
   const reason = winReason(room);
-  room.history.push({ n: r.n, winner: win.name, card: label(win.card), played: r.played, winnerIdx: wi, suit: leadSuit(room), reason, suitMatters: game(room).win !== 'highAny' });
+  room.history.push({ n: r.n, winner: win.name, card: label(win.card), played: r.played, winnerIdx: wi, suit: leadSuit(room), reason, suitMatters: game(room).win !== 'highAny', trump: room.trump || null });
   if (room.history.length > 100) room.history.shift();
   room.discard.push(...r.played.map((x) => x.card));
   addLog(room, `🏆 ${win.name} won round ${r.n} with ${label(win.card)}`);
@@ -323,7 +333,7 @@ function finishRound(room) {
       addLog(room, `🔟 Team ${'AB'[team]} captured ${tens} ten${tens > 1 ? 's' : ''} (now ${room.teamTens[team]})`);
     }
   }
-  io.to(room.code).emit('round-result', { n: r.n, winner: win.name, winnerId: win.playerId, card: label(win.card), played: r.played, winnerIdx: wi, suit: leadSuit(room), reason, suitMatters: game(room).win !== 'highAny' });
+  io.to(room.code).emit('round-result', { n: r.n, winner: win.name, winnerId: win.playerId, card: label(win.card), played: r.played, winnerIdx: wi, suit: leadSuit(room), reason, suitMatters: game(room).win !== 'highAny', trump: room.trump || null });
 
   room.round = freshRound(r.n + 1);
   if (game(room).teams) checkTeamGameOver(room);
@@ -379,6 +389,7 @@ function publicState(room, viewerId) {
     },
     lastRound: room.lastRound,
     teamTens: room.teamTens,
+    trump: game(room).hukum ? room.trump : null,
     canDraw: me ? currentTurnId(room) === me.id && canDraw(room, me) : false,
     history: room.history.slice(-40),
     log: room.log.slice(-25),
@@ -413,6 +424,7 @@ function collectAll(room) {
   room.round = freshRound(room.round.n);
   room.lastRound = null;
   room.teamTens = [0, 0];
+  room.trump = null;
   for (const p of room.players.values()) {
     p.hand = [];
     p.revealed = false;
@@ -524,6 +536,7 @@ io.on('connection', (socket) => {
     room.discard = [];
     shuffle(room.deck);
     if (game(room).teams) room.teamTens = [0, 0];
+    room.trump = null;
     addLog(room, `${player.name} shuffled ${n} played cards back into the deck`);
     broadcast(room);
   });
@@ -667,6 +680,12 @@ io.on('connection', (socket) => {
     }
     player.hand.splice(i, 1);
     const opening = room.round.played.length === 0;
+    const lead = leadSuit(room);
+    if (game(room).hukum && !room.trump && lead && card.suit !== lead) {
+      room.trump = card.suit;
+      addLog(room, `👑 ${player.name} had no ${SUIT_NAME[lead]} and played ${label(card)}: ${SUIT_NAME[card.suit]} is now HUKUM for this game`);
+      io.to(room.code).emit('hukum-set', { suit: card.suit, by: player.name });
+    }
     room.round.played.push({ playerId: player.id, name: player.name, card });
     room.round.done.add(player.id);
     addLog(room, opening ? `${player.name} opened round ${room.round.n} with ${label(card)}` : `${player.name} played ${label(card)}`);

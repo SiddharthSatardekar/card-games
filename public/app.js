@@ -104,6 +104,10 @@ socket.on('connect', () => {
 socket.on('error-msg', (m) => toast(m));
 socket.on('round-result', (r) => playRoundFx(r));
 socket.on('match-over', (m) => playMatchFx(m));
+socket.on('hukum-set', ({ suit, by }) => {
+  Sfx.play('win');
+  toast(`👑 ${by} set the Hukum: ${SUIT_NAMES[suit]} now beats every other suit for this game!`, 'info');
+});
 socket.on('team-result', (r) => setTimeout(() => playTeamFx(r), 3500));
 socket.on('game-changed', ({ name }) => { Sfx.play('deal'); toast(`🎴 Now playing: ${name}. Cards collected and scores reset.`, 'info'); });
 socket.on('kicked', () => {
@@ -169,6 +173,9 @@ function render() {
     const playing = state.players.filter((p) => p.team !== null && p.connected).length;
     ts.innerHTML = `<span class="t0">Team A <small>${members(0)}</small> <b>🔟 ×${state.teamTens[0]}</b></span>
       <span class="t1">Team B <small>${members(1)}</small> <b>🔟 ×${state.teamTens[1]}</b></span>${
+      state.game.hukum ? (state.trump
+        ? `<span class="hukum-chip ${'HD'.includes(state.trump) ? 'red' : ''}" title="Hukum (trump) for this game: beats every other suit">👑 Hukum <big>${SUIT_SYMBOL[state.trump]}</big> ${SUIT_NAMES[state.trump].split(' ')[0]}</span>`
+        : '<span class="hukum-chip none" title="The first card played that doesn\'t follow the opening suit sets the Hukum">👑 Hukum: not set yet</span>') : ''}${
       playing % 2 ? `<span class="warn">⚠ Odd number of players: ${amHost ? 'pick someone to sit out with 🪑 on their seat' : 'the host will pick someone to sit out'}</span>` : ''}`;
   }
 
@@ -311,16 +318,18 @@ function renderSeats(amHost) {
 const SUIT_NAMES = { S: 'Spades ♠', H: 'Hearts ♥', D: 'Diamonds ♦', C: 'Clubs ♣' };
 
 // One played card with a name chip under it.
-function trickItem(x, i, winIdx, suit) {
+function trickItem(x, i, winIdx, suit, trump = null) {
   const item = document.createElement('div');
   item.className = 'trick-item';
+  const isTrump = trump && x.card.suit === trump && suit !== trump;
   if (i === 0) item.classList.add('opening');
+  if (isTrump) item.classList.add('hukum');
   if (i === winIdx) item.classList.add('leading');
-  else if (suit && x.card.suit !== suit) item.classList.add('offsuit');
-  if (i === 0) {
+  else if (suit && x.card.suit !== suit && !isTrump) item.classList.add('offsuit');
+  if (i === 0 || isTrump) {
     const tag = document.createElement('span');
-    tag.className = 'tag';
-    tag.textContent = 'OPENING';
+    tag.className = isTrump ? 'tag hukum-tag' : 'tag';
+    tag.textContent = isTrump ? '👑 HUKUM' : 'OPENING';
     item.appendChild(tag);
   }
   item.appendChild(cardEl(x.card));
@@ -339,7 +348,7 @@ function renderTable() {
     trick.innerHTML = '<div class="empty">Opening card goes here</div>';
   } else {
     r.played.forEach((x, i) => {
-      const item = trickItem(x, i, r.winningIdx, state.game.win === 'highAny' ? null : r.leadSuit);
+      const item = trickItem(x, i, r.winningIdx, state.game.win === 'highAny' ? null : r.leadSuit, state.trump);
       if (i >= freshPlayedFrom) item.classList.add('drop-in');
       trick.appendChild(item);
     });
@@ -371,6 +380,10 @@ function renderTable() {
     hint.innerHTML = `You start this round: <b>play any card</b>. Its suit is the one everyone must follow${state.game.win === 'lowLead' ? ' — and the <b>lowest</b> card of it wins' : ''}.`;
   } else if (hasSuit) {
     hint.innerHTML = `You have ${SUIT_NAMES[suit]}, so you <b>must play a ${SUIT_NAMES[suit]} card</b>.`;
+  } else if (state.game.hukum && !state.deckCount) {
+    hint.innerHTML = state.trump
+      ? `You have no ${SUIT_NAMES[suit]}. Play any card: a <b>👑 Hukum ${SUIT_NAMES[state.trump]}</b> card beats every other suit.`
+      : `You have no ${SUIT_NAMES[suit]}. Play any card: <b>its suit becomes 👑 Hukum</b> (trump) for the rest of the game.`;
   } else {
     hint.innerHTML = `You have no ${SUIT_NAMES[suit]}. You may <b>draw from the deck</b> (as many as you like), or <b>play any card</b> (it can't win).`;
   }
@@ -505,7 +518,7 @@ function openRoundView(h) {
   const wrap = $('roundViewCards');
   wrap.innerHTML = '';
   h.played.forEach((x, i) => {
-    const item = trickItem(x, i, -1, h.suitMatters === false ? null : h.suit);
+    const item = trickItem(x, i, -1, h.suitMatters === false ? null : h.suit, h.trump);
     if (i === h.winnerIdx) {
       item.classList.add('winner');
       const t = document.createElement('span');
@@ -1153,7 +1166,7 @@ function playRoundFx(r) {
     </div>`;
   const row = fx.querySelector('.fx-cards');
   const items = r.played.map((x, i) => {
-    const item = trickItem(x, i, -1, r.suitMatters === false ? null : r.suit);
+    const item = trickItem(x, i, -1, r.suitMatters === false ? null : r.suit, r.trump);
     if (i === r.winnerIdx) {
       item.classList.add('winner', 'fx-win');
       const t = document.createElement('span');
