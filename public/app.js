@@ -372,7 +372,6 @@ function updateHandButtons() {
   const myTurn = state.turnId === state.you;
   $('playBtn').disabled = !has || !myTurn;
   $('giveSelect').disabled = !has;
-  $('toDeckBtn').disabled = !has;
   $('playBtn').textContent = myTurn ? (has ? 'Play this card' : 'Play card') : 'Not your turn';
 }
 
@@ -413,6 +412,16 @@ function renderLog() {
   if (atBottom) log.scrollTop = log.scrollHeight;
 }
 
+// Remember which side panels each person keeps open (closed by default).
+['rulesPanel', 'activityPanel'].forEach((id) => {
+  const el = $(id);
+  el.open = localStorage.getItem(`ct-open-${id}`) === '1';
+  el.addEventListener('toggle', () => {
+    localStorage.setItem(`ct-open-${id}`, el.open ? '1' : '0');
+    if (id === 'activityPanel' && el.open) $('activityLog').scrollTop = $('activityLog').scrollHeight;
+  });
+});
+
 // ---------- Actions ----------
 $('drawBtn').onclick = () => socket.emit('draw');
 $('deckPile').onclick = () => !$('drawBtn').disabled && socket.emit('draw');
@@ -429,10 +438,6 @@ $('giveSelect').onchange = (e) => {
     selected.clear();
   }
   e.target.value = '';
-};
-$('toDeckBtn').onclick = () => {
-  socket.emit('return-to-deck', { cardIds: orderedSelection() });
-  selected.clear();
 };
 $('sortBtn').onclick = () => {
   const sorted = [...state.hand].sort(

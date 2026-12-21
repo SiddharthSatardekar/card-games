@@ -17,7 +17,7 @@ Play cards online with friends, with voice and video chat.
 - **The table:** Each played card shows who played it. The opening card is marked OPENING, the card currently winning glows green, and the last round's result stays on screen.
 - **Guidance:** A hint under the table says what you can do on your turn; cards you're not allowed to play are greyed out.
 - **Host controls:** new game (collect all & shuffle, 1–4 decks), deal N cards each or the whole deck, mix the deck, put played cards back into the deck when it runs low, choose who starts a round, skip a stuck player's turn, reorder seats, make someone else host, remove a player, reset scores.
-- **Players:** see only your own cards, sort or drag to rearrange, pass a card to someone, put a card at the bottom of the deck, show your hand to everyone.
+- **Players:** see only your own cards, sort or drag to rearrange, pass a card to someone, show your hand to everyone.
 - **Voice and video (optional):** Mic and Camera buttons; a level bar shows your mic is picking you up, seats glow green when someone talks, you can pick which microphone to use, and a popup explains how to unblock the camera or mic if the browser blocked it.
 - **Refresh-safe:** If you reload the page or your connection drops, you rejoin with the same cards and keep your turn (you have 20 seconds to come back).
 

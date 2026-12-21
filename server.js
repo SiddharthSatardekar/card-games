@@ -515,22 +515,6 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
-  socket.on('return-to-deck', ({ cardIds }) => {
-    if (!room || !player) return;
-    const ids = Array.isArray(cardIds) ? cardIds : [cardIds];
-    let n = 0;
-    for (const id of ids) {
-      const i = player.hand.findIndex((c) => c.id === id);
-      if (i >= 0) {
-        room.deck.unshift(player.hand.splice(i, 1)[0]); // bottom of deck
-        n++;
-      }
-    }
-    if (!n) return;
-    addLog(room, `${player.name} put ${n} card${n > 1 ? 's' : ''} at the bottom of the deck`);
-    broadcast(room);
-  });
-
   socket.on('reorder-hand', ({ cardIds }) => {
     if (!room || !player || !Array.isArray(cardIds)) return;
     const byId = new Map(player.hand.map((c) => [c.id, c]));

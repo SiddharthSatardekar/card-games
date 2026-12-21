@@ -71,7 +71,6 @@
             <div class="hand-actions">
               <button id="playBtn" class="primary" disabled>Play card</button>
               <select id="giveSelect" disabled><option value="">Pass to…</option></select>
-              <button id="toDeckBtn" disabled>To bottom of deck</button>
               <button id="sortBtn">Sort</button>
               <button id="revealBtn">Show my hand</button>
             </div>
@@ -107,8 +106,8 @@
       </div>
 
       <aside class="side">
-        <div class="panel rules">
-          <h3>How to play</h3>
+        <details class="panel rules" id="rulesPanel">
+          <summary><h3>How to play</h3></summary>
           <ol>
             <li>Players take turns in seat order. The round winner starts the next round.</li>
             <li>On your turn, play <b>one card</b> to the table. Your turn ends when you play.</li>
@@ -116,15 +115,15 @@
             <li>If you have that suit, you must play it. If not, you may draw from the deck (as many as you like), then play any card.</li>
             <li>When everyone has played, the <b>highest card of the opening suit</b> wins. A is highest, then K, Q, J, 10 … 2. Other suits can't win, even an Ace.</li>
           </ol>
-        </div>
+        </details>
         <div class="panel">
           <h3>Scoreboard</h3>
           <div id="scoreboard" class="scoreboard"></div>
         </div>
-        <div class="panel">
-          <h3>Activity</h3>
+        <details class="panel" id="activityPanel">
+          <summary><h3>Activity</h3></summary>
           <div id="activityLog" class="activity-log"></div>
-        </div>
+        </details>
       </aside>
     </main>
     <div id="audioSink" class="hidden"></div>
