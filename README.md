@@ -67,3 +67,16 @@ TURN_PASS=...
 ```
 
 Voice and video run as a mesh, where every player connects to every other player. This works well for up to about 6–8 people with cameras on. With only mics on, you can have more.
+
+## Voice/video across different networks (TURN relay)
+
+Players on the same Wi-Fi connect directly. Players on different networks
+(other countries, mobile data, strict routers) need a relay. On Render, add
+environment variables for one of:
+
+- **Metered.ca:** `METERED_API_KEY` (from the Metered dashboard), plus
+  `METERED_APP` if your Metered app name isn't `cardgames`.
+- **Any TURN service:** `TURN_URL` (comma-separated `turn:`/`turns:` URLs),
+  `TURN_USER`, `TURN_PASS`.
+
+Check it at `/config`: `"relay": true` means the relay is set up.

@@ -12,18 +12,47 @@ const PORT = process.env.PORT || 3000;
 
 app.use(express.static(path.join(__dirname, 'public')));
 
-// ICE servers for voice/video. STUN works for most home networks; set TURN_*
-// env vars on the host if some players can't hear/see each other.
-app.get('/config', (req, res) => {
-  const iceServers = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
+// ICE servers for voice/video. STUN finds a direct path, which works on the
+// same Wi-Fi and many home networks. Players on different networks (other
+// countries, mobile data, strict routers) need a TURN relay:
+//   - Metered.ca: set METERED_API_KEY (and METERED_APP if the app isn't
+//     "cardgames"); relay details are fetched from Metered and cached.
+//   - Any other TURN service: set TURN_URL (comma-separated), TURN_USER, TURN_PASS.
+const STUN = { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] };
+let meteredCache = { at: 0, servers: null };
+
+async function meteredServers() {
+  const key = process.env.METERED_API_KEY;
+  if (!key) return null;
+  if (meteredCache.servers && Date.now() - meteredCache.at < 60 * 60 * 1000) return meteredCache.servers;
+  const app = (process.env.METERED_APP || 'cardgames').trim();
+  try {
+    const r = await fetch(`https://${app}.metered.live/api/v1/turn/credentials?apiKey=${encodeURIComponent(key)}`, {
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const servers = await r.json();
+    if (!Array.isArray(servers) || !servers.length) throw new Error('empty answer');
+    meteredCache = { at: Date.now(), servers };
+    return servers;
+  } catch (e) {
+    console.error('Could not get TURN servers from Metered:', e.message);
+    return meteredCache.servers; // last good answer, if any
+  }
+}
+
+app.get('/config', async (req, res) => {
+  const iceServers = [STUN];
+  const metered = await meteredServers();
+  if (metered) iceServers.push(...metered.filter((x) => !String(x.urls).startsWith('stun:')));
   if (process.env.TURN_URL) {
     iceServers.push({
-      urls: process.env.TURN_URL.split(','),
+      urls: process.env.TURN_URL.split(',').map((u) => u.trim()),
       username: process.env.TURN_USER,
       credential: process.env.TURN_PASS,
     });
   }
-  res.json({ iceServers });
+  res.json({ iceServers, relay: iceServers.length > 1 });
 });
 
 app.get('/health', (req, res) => res.send('ok'));
