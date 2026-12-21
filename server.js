@@ -404,13 +404,6 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
-  socket.on('chat', ({ text }) => {
-    if (!room || !player) return;
-    text = String(text || '').trim().slice(0, 300);
-    if (!text) return;
-    io.to(room.code).emit('chat', { name: player.name, text, t: Date.now() });
-  });
-
   socket.on('media', ({ mic, cam }) => {
     if (!room || !player) return;
     player.media = { mic: !!mic, cam: !!cam };

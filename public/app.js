@@ -51,11 +51,18 @@ if (params.get('room')) {
   $('joinBtn').classList.add('primary');
 }
 
-function join(code) {
+async function join(code) {
   const name = $('nameInput').value.trim();
   if (!name) {
     $('lobbyError').textContent = 'Please enter your name first.';
     $('nameInput').focus();
+    return;
+  }
+  // Camera and mic are required to sit at the table.
+  $('lobbyError').textContent = '';
+  const mediaError = await rtc.acquire();
+  if (mediaError) {
+    $('lobbyError').textContent = mediaError;
     return;
   }
   localStorage.setItem('ct-name', name);
@@ -73,11 +80,6 @@ function join(code) {
     $('game').classList.remove('hidden');
     rtc.start();
   });
-}
-
-// Refreshed the page while in a room? Jump straight back in.
-if (params.get('room') && sessionStorage.getItem(`ct-player-${params.get('room').toUpperCase()}`) && $('nameInput').value) {
-  join(params.get('room').toUpperCase());
 }
 
 $('createBtn').onclick = () => join(null);
@@ -411,23 +413,6 @@ function leave() {
   location.href = location.pathname;
 }
 
-// Chat
-$('chatForm').onsubmit = (e) => {
-  e.preventDefault();
-  const text = $('chatInput').value.trim();
-  if (!text) return;
-  socket.emit('chat', { text });
-  $('chatInput').value = '';
-};
-socket.on('chat', ({ name, text }) => {
-  const log = $('chatLog');
-  const div = document.createElement('div');
-  div.className = 'msg';
-  div.innerHTML = `<b>${escapeHtml(name)}:</b> ${escapeHtml(text)}`;
-  log.appendChild(div);
-  log.scrollTop = log.scrollHeight;
-});
-
 // ---------- Voice & video (WebRTC mesh) ----------
 const rtc = (() => {
   let iceServers = [{ urls: 'stun:stun.l.google.com:19302' }];
@@ -562,70 +547,54 @@ const rtc = (() => {
   }
 
   function announceMedia() {
-    socket.emit('media', { mic: !!micTrack && micTrack.enabled, cam: !!camTrack });
+    socket.emit('media', { mic: micTrack?.readyState === 'live', cam: camTrack?.readyState === 'live' });
   }
 
-  function updateButtons() {
-    const micOn = !!micTrack && micTrack.enabled;
-    $('micBtn').className = `media ${micOn ? 'on' : 'off'}`;
-    $('micBtn').querySelector('span').textContent = micOn ? 'Mic on' : 'Mic off';
-    $('camBtn').className = `media ${camTrack ? 'on' : 'off'}`;
-    $('camBtn').querySelector('span').textContent = camTrack ? 'Camera on' : 'Camera off';
+  function showProblem(msg) {
+    const badge = $('liveBadge');
+    badge.textContent = `⚠ ${msg}`;
+    badge.classList.add('problem');
+    toast(msg);
   }
 
-  async function toggleMic() {
+  // Ask for camera + mic. Returns an error message, or null when both are on.
+  async function acquire() {
+    if (micTrack && camTrack && micTrack.readyState === 'live' && camTrack.readyState === 'live') return null;
+    if (!window.RTCPeerConnection) return 'This browser does not support video calls. Please use Chrome, Safari, Edge or Firefox.';
+    if (!navigator.mediaDevices?.getUserMedia) return 'Camera and mic need a secure (https) link.';
     try {
-      if (!micTrack) {
-        const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-        micTrack = s.getAudioTracks()[0];
-        replaceAll('audio', micTrack);
-      } else {
-        micTrack.enabled = !micTrack.enabled;
+      const s = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        video: { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 15 } },
+      });
+      micTrack = s.getAudioTracks()[0];
+      camTrack = s.getVideoTracks()[0];
+      if (!micTrack || !camTrack) {
+        s.getTracks().forEach((t) => t.stop());
+        micTrack = camTrack = null;
+        return 'Both a camera and a microphone are needed to play.';
       }
+      localStream = new MediaStream([camTrack]);
+      micTrack.onended = () => { showProblem('Your microphone stopped. Reload the page to reconnect.'); announceMedia(); };
+      camTrack.onended = () => { showProblem('Your camera stopped. Reload the page to reconnect.'); announceMedia(); };
+      replaceAll('audio', micTrack);
+      replaceAll('video', camTrack);
+      return null;
     } catch (e) {
-      toast('Could not use the microphone. Allow mic access in your browser.');
+      micTrack = camTrack = null;
+      if (e.name === 'NotAllowedError') return 'Camera and microphone access was blocked. Allow both in your browser (the icon in the address bar), then try again.';
+      if (e.name === 'NotFoundError') return 'No camera or microphone found. Both are needed to play.';
+      if (e.name === 'NotReadableError') return 'Your camera or mic is being used by another app. Close it and try again.';
+      return 'Could not turn on your camera and microphone. Please try again.';
     }
-    updateButtons();
-    announceMedia();
   }
-
-  async function toggleCam() {
-    try {
-      if (!camTrack) {
-        const s = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 15 } } });
-        camTrack = s.getVideoTracks()[0];
-        localStream = new MediaStream([camTrack]);
-        replaceAll('video', camTrack);
-      } else {
-        camTrack.stop();
-        camTrack = null;
-        localStream = new MediaStream();
-        replaceAll('video', null);
-      }
-    } catch (e) {
-      toast('Could not use the camera. Allow camera access in your browser.');
-    }
-    updateButtons();
-    announceMedia();
-    render();
-  }
-
-  $('micBtn').onclick = toggleMic;
-  $('camBtn').onclick = toggleCam;
 
   return {
+    acquire,
     start() {
       if (started) return;
       started = true;
-      if (!window.RTCPeerConnection) {
-        $('micBtn').disabled = $('camBtn').disabled = true;
-        toast('Voice/video is not supported in this browser.');
-        return;
-      }
-      if (!navigator.mediaDevices) {
-        $('micBtn').disabled = $('camBtn').disabled = true;
-        toast('Mic and camera need a secure (https) link.');
-      }
+      announceMedia();
       socket.emit('rtc-hello');
     },
     hello() {
@@ -648,3 +617,8 @@ const rtc = (() => {
     },
   };
 })();
+
+// Refreshed the page while in a room? Jump straight back in.
+if (params.get('room') && sessionStorage.getItem(`ct-player-${params.get('room').toUpperCase()}`) && $('nameInput').value) {
+  join(params.get('room').toUpperCase());
+}

@@ -12,7 +12,8 @@
   <section id="lobby" class="screen">
     <div class="lobby-card">
       <h1><span class="suit red">♥</span> Card Table <span class="suit">♠</span></h1>
-      <p class="sub">Play cards with friends online, with voice and video chat.</p>
+      <p class="sub">Play cards with friends online, face to face.</p>
+      <p class="notice">📷 🎤 Your camera and microphone are required to join. Your browser will ask for permission.</p>
       <label>Your name
         <input id="nameInput" maxlength="20" placeholder="e.g. Sid" autocomplete="nickname" />
       </label>
@@ -34,8 +35,7 @@
         <button id="copyLinkBtn" class="small" title="Copy invite link">Copy invite link</button>
       </div>
       <div class="media-controls">
-        <button id="micBtn" class="media off" title="Microphone">🎤 <span>Mic off</span></button>
-        <button id="camBtn" class="media off" title="Camera">📷 <span>Camera off</span></button>
+        <span id="liveBadge" class="live-badge">● Live: camera &amp; mic on</span>
         <button id="leaveBtn" class="small danger">Leave</button>
       </div>
     </header>
@@ -101,14 +101,6 @@
       </div>
 
       <aside class="side">
-        <div class="panel">
-          <h3>Chat</h3>
-          <div id="chatLog" class="chat-log"></div>
-          <form id="chatForm" class="row">
-            <input id="chatInput" maxlength="300" placeholder="Say something…" autocomplete="off" />
-            <button>Send</button>
-          </form>
-        </div>
         <div class="panel">
           <h3>Activity</h3>
           <div id="activityLog" class="activity-log"></div>
