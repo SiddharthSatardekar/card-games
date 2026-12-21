@@ -2,25 +2,24 @@
 
 Play cards online with friends, with voice and video chat.
 
+## How the game works
+
+1. The host deals cards. Players take turns in seat order; the round winner starts the next round.
+2. On your turn you play **one card** to the table. Your turn ends when you play.
+3. The first card of the round is the **opening card** (highlighted). Its suit must be followed.
+4. If you hold that suit you must play it. If you don't, you may draw from the deck as many times as you like, then play any card.
+5. When everyone has played, the **highest card of the opening suit** wins the round (A, K, Q, J, 10 … 2). Cards of other suits can't win, even an Ace.
+6. The winner gets a point on the scoreboard and the next round starts automatically.
+
 ## What it does
 
 - **Rooms:** Create a table and share the 5-letter code or the invite link.
-- **Host controls:**
-  - Collect all cards and shuffle a fresh deck (1–4 decks, jokers optional).
-  - Deal N cards to each player, or deal the whole deck.
-  - Shuffle the draw pile, or shuffle the table pile back into it.
-  - Turn on "take turns" so only one player at a time can draw or play.
-  - Reorder seats, hand the turn to someone, make someone else host, or remove a player.
-- **Players:**
-  - See only your own cards.
-  - Draw from the deck, play cards to the table, or pick up the top card from the table.
-  - Pass cards to another player or put them at the bottom of the deck.
-  - Sort your hand, or drag cards to rearrange them.
-  - Show your hand to everyone, and end your turn.
-- **Voice and video (optional):** Anyone can join without a camera or mic. Use the Mic and Camera buttons to turn them on or off at any time; video appears on your seat. If the browser has blocked them, a popup explains how to unblock them on that device. An activity log shows every move. There is no text chat.
-- **Rounds & scores:** When every player has drawn a card, the host gets a "Who won?" panel and picks the winner (or "Nobody / tie") — you decide by your own game's rules. Wins are kept on a scoreboard with round history. The host can also end a round early or reset scores.
-- **Voice helpers:** A level bar on the Mic button shows your mic is picking you up, seats glow green when someone talks, you can pick which microphone to use (e.g. a Bluetooth headset), and a seat shows "no voice link" if the network blocked the connection.
-- **Refresh-safe:** If you reload the page or your connection drops, you rejoin with the same cards.
+- **The table:** Each played card shows who played it. The opening card is marked OPENING, the card currently winning glows green, and the last round's result stays on screen.
+- **Guidance:** A hint under the table says what you can do on your turn; cards you're not allowed to play are greyed out.
+- **Host controls:** new game (collect all & shuffle, 1–4 decks), deal N cards each or the whole deck, mix the deck, put played cards back into the deck when it runs low, choose who starts a round, skip a stuck player's turn, reorder seats, make someone else host, remove a player, reset scores.
+- **Players:** see only your own cards, sort or drag to rearrange, pass a card to someone, put a card at the bottom of the deck, show your hand to everyone.
+- **Voice and video (optional):** Mic and Camera buttons; a level bar shows your mic is picking you up, seats glow green when someone talks, you can pick which microphone to use, and a popup explains how to unblock the camera or mic if the browser blocked it.
+- **Refresh-safe:** If you reload the page or your connection drops, you rejoin with the same cards and keep your turn (you have 20 seconds to come back).
 
 ## Run on your computer
 

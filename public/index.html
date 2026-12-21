@@ -46,17 +46,7 @@
       <div class="center">
         <div id="seats" class="seats"></div>
 
-        <div id="roundPanel" class="round-panel hidden">
-          <h3 id="roundTitle"></h3>
-          <p id="roundWaiting" class="muted"></p>
-          <div id="roundHost" class="hidden">
-            <div id="roundChoices" class="round-choices"></div>
-            <div class="round-options">
-              <label class="check"><input type="checkbox" id="roundReshuffle" checked /> Collect all cards &amp; shuffle a fresh deck for the next round</label>
-              <button id="roundKeepBtn">Not yet, keep playing</button>
-            </div>
-          </div>
-        </div>
+        <div id="lastRound" class="last-round hidden"></div>
 
         <div class="felt">
           <div id="roundStatus" class="round-status"></div>
@@ -67,28 +57,27 @@
               <div class="pile-label">Deck · <span id="deckCount">0</span></div>
               <button id="drawBtn" class="primary">Draw a card</button>
             </div>
-            <div class="pile table-pile-wrap">
-              <div id="tablePile" class="table-pile"></div>
-              <div class="pile-label">Table · <span id="tableCount">0</span></div>
-              <button id="takeTableBtn">Pick up top card</button>
+            <div class="pile trick-wrap">
+              <div id="trick" class="trick"></div>
+              <div id="suitLabel" class="pile-label"></div>
             </div>
           </div>
+          <p id="ruleHint" class="rule-hint"></p>
         </div>
 
         <div class="hand-area">
           <div class="hand-head">
             <h3>Your hand · <span id="handCount">0</span></h3>
             <div class="hand-actions">
-              <button id="playBtn" class="primary" disabled>Play to table</button>
+              <button id="playBtn" class="primary" disabled>Play card</button>
               <select id="giveSelect" disabled><option value="">Pass to…</option></select>
               <button id="toDeckBtn" disabled>To bottom of deck</button>
               <button id="sortBtn">Sort</button>
               <button id="revealBtn">Show my hand</button>
-              <button id="endTurnBtn" class="hidden">End my turn</button>
             </div>
           </div>
           <div id="hand" class="hand"></div>
-          <p class="hint">Tap cards to select. Drag to rearrange.</p>
+          <p class="hint">Tap a card to select it, then press Play card. Drag cards to rearrange.</p>
         </div>
         <div id="hostPanel" class="host-panel hidden">
           <h3>👑 Host controls</h3>
@@ -96,8 +85,7 @@
             <label>Decks
               <select id="decksSelect"><option>1</option><option>2</option><option>3</option><option>4</option></select>
             </label>
-            <label class="check"><input type="checkbox" id="jokersCheck" /> Jokers</label>
-            <button id="newGameBtn" class="primary">Collect all &amp; shuffle new deck</button>
+            <button id="newGameBtn" class="primary">New game: collect all cards &amp; shuffle</button>
           </div>
           <div class="host-row">
             <label>Cards each
@@ -107,12 +95,11 @@
             <button id="dealAllBtn">Deal whole deck</button>
           </div>
           <div class="host-row">
-            <button id="reshuffleBtn">Shuffle draw pile</button>
-            <button id="tableToDeckBtn">Shuffle table back into deck</button>
-            <label class="check"><input type="checkbox" id="turnModeCheck" /> Take turns</label>
+            <button id="reshuffleBtn" title="Shuffle the face-down deck that is left">Mix the deck</button>
+            <button id="refillBtn" title="When the deck runs low: shuffle the cards from finished rounds back into the deck">Put played cards back in deck (<span id="discardCount">0</span>)</button>
           </div>
           <div class="host-row">
-            <button id="pickWinnerBtn">🏆 End round &amp; pick winner</button>
+            <button id="skipTurnBtn" class="hidden"></button>
             <button id="resetScoresBtn">Reset scores</button>
           </div>
         </div>
@@ -120,6 +107,16 @@
       </div>
 
       <aside class="side">
+        <div class="panel rules">
+          <h3>How to play</h3>
+          <ol>
+            <li>Players take turns in seat order. The round winner starts the next round.</li>
+            <li>On your turn, play <b>one card</b> to the table. Your turn ends when you play.</li>
+            <li>The first card of the round is the <b>opening card</b>. Its suit must be followed.</li>
+            <li>If you have that suit, you must play it. If not, you may draw from the deck (as many as you like), then play any card.</li>
+            <li>When everyone has played, the <b>highest card of the opening suit</b> wins. A is highest, then K, Q, J, 10 … 2. Other suits can't win, even an Ace.</li>
+          </ol>
+        </div>
         <div class="panel">
           <h3>Scoreboard</h3>
           <div id="scoreboard" class="scoreboard"></div>

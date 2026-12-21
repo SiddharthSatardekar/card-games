@@ -31,15 +31,14 @@ app.get('/health', (req, res) => res.send('ok'));
 // ---------- Cards ----------
 const SUITS = ['S', 'H', 'D', 'C'];
 const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+// A is highest, then K, Q, J, 10 … 2
+const RANK_VALUE = { 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9, 10: 10, J: 11, Q: 12, K: 13, A: 14 };
+const SUIT_NAME = { S: 'Spades ♠', H: 'Hearts ♥', D: 'Diamonds ♦', C: 'Clubs ♣' };
 
-function buildDeck(decks = 1, jokers = false) {
+function buildDeck(decks = 1) {
   const cards = [];
   for (let d = 0; d < decks; d++) {
     for (const s of SUITS) for (const r of RANKS) cards.push({ id: `${r}${s}-${d}`, rank: r, suit: s });
-    if (jokers) {
-      cards.push({ id: `JK1-${d}`, rank: 'JK', suit: 'R' });
-      cards.push({ id: `JK2-${d}`, rank: 'JK', suit: 'B' });
-    }
   }
   return cards;
 }
@@ -50,6 +49,49 @@ function shuffle(arr) {
     [arr[i], arr[j]] = [arr[j], arr[i]];
   }
   return arr;
+}
+
+function label(c) {
+  const s = { S: '♠', H: '♥', D: '♦', C: '♣' }[c.suit];
+  return `${c.rank}${s}`;
+}
+
+// ---------- Game rules ----------
+// A round: starting with the leader, each player in seat order plays exactly
+// one card to the table. The first card sets the suit. Players must follow
+// that suit if they hold it; if they don't, they may draw from the deck as
+// many times as they like, then play any card. When everyone has played, the
+// highest card of the opening suit wins the round (A high). Off-suit cards
+// never win. The winner starts the next round.
+
+function leadSuit(room) {
+  return room.round.played[0]?.card.suit || null;
+}
+
+// Index into round.played of the card currently winning, or -1.
+function winningIndex(room) {
+  const suit = leadSuit(room);
+  let best = -1;
+  room.round.played.forEach((p, i) => {
+    if (p.card.suit !== suit) return;
+    if (best < 0 || RANK_VALUE[p.card.rank] > RANK_VALUE[room.round.played[best].card.rank]) best = i;
+  });
+  return best;
+}
+
+function canDraw(room, p) {
+  if (room.deck.length === 0) return false;
+  if (p.hand.length === 0) return true;
+  const suit = leadSuit(room);
+  if (!suit) return false; // the leader plays from their hand
+  return !p.hand.some((c) => c.suit === suit);
+}
+
+function cardAllowed(room, p, card) {
+  const suit = leadSuit(room);
+  if (!suit) return true;
+  if (card.suit === suit) return true;
+  return !p.hand.some((c) => c.suit === suit);
 }
 
 // ---------- Rooms ----------
@@ -64,6 +106,10 @@ function makeCode() {
   return code;
 }
 
+function freshRound(n) {
+  return { n, played: [], done: new Set() }; // played: [{ playerId, name, card }]
+}
+
 function createRoom() {
   const code = makeCode();
   const room = {
@@ -71,15 +117,15 @@ function createRoom() {
     hostId: null,
     players: new Map(), // playerId -> player
     order: [], // playerIds in seat order
-    deck: shuffle(buildDeck(1, false)),
-    table: [], // [{ card, by }]
-    settings: { decks: 1, jokers: false, turnMode: false },
+    deck: shuffle(buildDeck(1)),
+    discard: [], // cards from finished rounds
+    settings: { decks: 1 },
     turnIndex: 0,
     log: [],
     emptySince: null,
-    // Rounds: once every connected player has drawn, the host picks the winner.
-    round: { n: 1, drawn: new Set(), dismissed: false, forced: false },
-    history: [], // [{ n, winner }] newest last
+    round: freshRound(1),
+    lastRound: null, // { n, played, winnerIdx, winnerName, suit }
+    history: [], // [{ n, winner, card }]
   };
   rooms.set(code, room);
   return room;
@@ -90,39 +136,84 @@ function addLog(room, text) {
   if (room.log.length > 60) room.log.shift();
 }
 
+// A player who just dropped (page refresh, network blip) keeps their place
+// for a short grace period before the game moves on without them.
+const GRACE_MS = 20 * 1000;
+function present(p) {
+  return !!p && (p.connected || Date.now() - (p.leftAt || 0) < GRACE_MS);
+}
+
 function connectedOrder(room) {
-  return room.order.filter((id) => room.players.get(id)?.connected);
+  return room.order.filter((id) => present(room.players.get(id)));
 }
 
 function currentTurnId(room) {
-  if (!room.settings.turnMode || room.order.length === 0) return null;
+  if (room.order.length === 0) return null;
   return room.order[room.turnIndex % room.order.length];
 }
 
-function advanceTurn(room) {
-  if (room.order.length === 0) return;
-  // skip disconnected players
-  for (let i = 0; i < room.order.length; i++) {
-    room.turnIndex = (room.turnIndex + 1) % room.order.length;
-    if (room.players.get(room.order[room.turnIndex])?.connected) return;
+function firstSeatIndex(room) {
+  return Math.max(0, room.order.findIndex((id) => present(room.players.get(id))));
+}
+
+// Players still to act this round: connected and not done yet.
+function pending(room) {
+  return connectedOrder(room).filter((id) => !room.round.done.has(id));
+}
+
+// Move the turn on to the next player who still has to play this round.
+// Players who can't play (no cards and empty deck) are skipped. When nobody
+// is left, the round is scored.
+function nextTurn(room) {
+  const len = room.order.length;
+  if (!len) return;
+  for (let step = 1; step <= len; step++) {
+    const idx = (room.turnIndex + step) % len;
+    const id = room.order[idx];
+    const p = room.players.get(id);
+    if (!present(p) || room.round.done.has(id)) continue;
+    if (p.hand.length === 0 && room.deck.length === 0) {
+      room.round.done.add(id);
+      addLog(room, `${p.name} has no cards left and is skipped`);
+      continue;
+    }
+    room.turnIndex = idx;
+    return;
+  }
+  // nobody left to play
+  if (room.round.played.length > 0) finishRound(room);
+}
+
+function finishRound(room) {
+  const r = room.round;
+  const wi = winningIndex(room);
+  const win = r.played[wi];
+  const winner = room.players.get(win.playerId);
+  if (winner) winner.wins = (winner.wins || 0) + 1;
+  room.lastRound = { n: r.n, played: r.played, winnerIdx: wi, winnerName: win.name, suit: leadSuit(room) };
+  room.history.push({ n: r.n, winner: win.name, card: label(win.card) });
+  if (room.history.length > 100) room.history.shift();
+  room.discard.push(...r.played.map((x) => x.card));
+  addLog(room, `🏆 ${win.name} won round ${r.n} with ${label(win.card)}`);
+  io.to(room.code).emit('round-result', { n: r.n, winner: win.name, card: label(win.card) });
+
+  room.round = freshRound(r.n + 1);
+  // The winner starts the next round (or the next connected seat after them).
+  const wIdx = room.order.indexOf(win.playerId);
+  if (wIdx >= 0 && present(winner)) room.turnIndex = wIdx;
+  else {
+    room.turnIndex = wIdx >= 0 ? wIdx : 0;
+    nextTurn(room);
   }
 }
 
-function newRound(room) {
-  room.round = { n: room.round.n + 1, drawn: new Set(), dismissed: false, forced: false };
-}
-
-function roundReady(room) {
-  const seats = connectedOrder(room);
-  if (room.round.forced) return true;
-  if (room.round.dismissed || seats.length === 0) return false;
-  return seats.every((id) => room.round.drawn.has(id));
-}
-
-function markDrawn(room, player) {
-  const wasReady = roundReady(room);
-  room.round.drawn.add(player.id);
-  if (!wasReady && roundReady(room)) addLog(room, `Everyone has drawn. Waiting for the host to pick the winner of round ${room.round.n}`);
+// After someone disconnects or reconnects: if the round was waiting only on
+// players who are gone, score it; if the turn sits with someone offline, move on.
+function recheck(room) {
+  if (!room.order.length) return;
+  room.turnIndex %= room.order.length;
+  if (room.round.played.length > 0 && pending(room).length === 0) return finishRound(room);
+  if (!present(room.players.get(currentTurnId(room)))) nextTurn(room);
 }
 
 function publicState(room, viewerId) {
@@ -134,10 +225,17 @@ function publicState(room, viewerId) {
     turnId: currentTurnId(room),
     settings: room.settings,
     deckCount: room.deck.length,
-    round: { n: room.round.n, drawn: [...room.round.drawn], ready: roundReady(room) },
+    discardCount: room.discard.length,
+    round: {
+      n: room.round.n,
+      played: room.round.played,
+      done: [...room.round.done],
+      leadSuit: leadSuit(room),
+      winningIdx: winningIndex(room),
+    },
+    lastRound: room.lastRound,
+    canDraw: me ? currentTurnId(room) === me.id && canDraw(room, me) : false,
     history: room.history.slice(-15),
-    table: room.table.slice(-30),
-    tableCount: room.table.length,
     log: room.log.slice(-25),
     hand: me ? me.hand : [],
     players: room.order.map((id) => {
@@ -163,12 +261,15 @@ function broadcast(room) {
 }
 
 function collectAll(room) {
-  room.deck = shuffle(buildDeck(room.settings.decks, room.settings.jokers));
-  room.table = [];
+  room.deck = shuffle(buildDeck(room.settings.decks));
+  room.discard = [];
+  room.round = freshRound(room.round.n);
+  room.lastRound = null;
   for (const p of room.players.values()) {
     p.hand = [];
     p.revealed = false;
   }
+  room.turnIndex = firstSeatIndex(room);
 }
 
 // Clean up rooms nobody has been in for 30 minutes
@@ -222,6 +323,7 @@ io.on('connection', (socket) => {
     }
     if (!room.hostId || !room.players.get(room.hostId)) room.hostId = player.id;
     room.emptySince = null;
+    recheck(room); // e.g. the turn was sitting with someone offline
 
     socket.join(room.code);
     ack?.({ ok: true, code: room.code, playerId: player.id });
@@ -229,15 +331,10 @@ io.on('connection', (socket) => {
   });
 
   // ---- Host controls ----
-  socket.on('shuffle', ({ decks, jokers } = {}) => {
+  socket.on('shuffle', ({ decks } = {}) => {
     if (!isHost()) return fail('Only the host can shuffle');
     room.settings.decks = Math.min(Math.max(parseInt(decks) || 1, 1), 4);
-    room.settings.jokers = !!jokers;
     collectAll(room);
-    room.turnIndex = 0;
-    room.round.drawn = new Set();
-    room.round.dismissed = false;
-    room.round.forced = false;
     addLog(room, `${player.name} collected all cards and shuffled a fresh deck (${room.deck.length} cards)`);
     broadcast(room);
   });
@@ -245,17 +342,18 @@ io.on('connection', (socket) => {
   socket.on('reshuffle-deck', () => {
     if (!isHost()) return fail('Only the host can shuffle');
     shuffle(room.deck);
-    addLog(room, `${player.name} shuffled the draw pile`);
+    addLog(room, `${player.name} mixed the deck`);
     broadcast(room);
   });
 
-  socket.on('table-to-deck', () => {
+  socket.on('refill-deck', () => {
     if (!isHost()) return fail('Only the host can do that');
-    const top = room.table.pop(); // keep the top card on the table
-    room.deck.push(...room.table.map((t) => t.card));
-    room.table = top ? [top] : [];
+    if (!room.discard.length) return fail('No played cards to put back yet');
+    const n = room.discard.length;
+    room.deck.push(...room.discard);
+    room.discard = [];
     shuffle(room.deck);
-    addLog(room, `${player.name} shuffled the table pile back into the deck`);
+    addLog(room, `${player.name} shuffled ${n} played cards back into the deck`);
     broadcast(room);
   });
 
@@ -264,10 +362,7 @@ io.on('connection', (socket) => {
     const seats = connectedOrder(room);
     if (seats.length === 0) return;
     count = parseInt(count);
-    if (!count || count < 1) {
-      // deal everything evenly
-      count = Math.floor(room.deck.length / seats.length);
-    }
+    if (!count || count < 1) count = Math.floor(room.deck.length / seats.length);
     if (count * seats.length > room.deck.length) {
       return fail(`Not enough cards: need ${count * seats.length}, deck has ${room.deck.length}`);
     }
@@ -278,62 +373,35 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
-  // ---- Rounds & scores ----
-  socket.on('round-winner', ({ playerId, reshuffle }) => {
-    if (!isHost()) return fail('Only the host can pick the winner');
-    const winner = playerId ? room.players.get(playerId) : null;
-    const n = room.round.n;
-    if (winner) winner.wins = (winner.wins || 0) + 1;
-    room.history.push({ n, winner: winner ? winner.name : null });
-    if (room.history.length > 100) room.history.shift();
-    addLog(room, winner ? `🏆 ${winner.name} won round ${n}` : `Round ${n} ended with no winner`);
-    io.to(room.code).emit('round-result', { n, winner: winner ? winner.name : null });
-    newRound(room);
-    if (reshuffle) {
-      collectAll(room);
-      room.turnIndex = 0;
-      addLog(room, `All cards collected and a fresh deck shuffled for round ${room.round.n}`);
-    }
-    broadcast(room);
-  });
-
-  socket.on('round-open', () => {
-    if (!isHost()) return;
-    room.round.forced = true;
-    broadcast(room);
-  });
-
-  socket.on('round-dismiss', () => {
-    if (!isHost()) return;
-    room.round.forced = false;
-    room.round.dismissed = true;
-    addLog(room, `${player.name} chose to keep playing round ${room.round.n}`);
-    broadcast(room);
-  });
-
   socket.on('reset-scores', () => {
     if (!isHost()) return;
     for (const p of room.players.values()) p.wins = 0;
     room.history = [];
-    room.round = { n: 1, drawn: new Set(), dismissed: false, forced: false };
+    room.lastRound = null;
+    room.round.n = 1;
     addLog(room, `${player.name} reset the scores`);
-    broadcast(room);
-  });
-
-  socket.on('settings', ({ turnMode }) => {
-    if (!isHost()) return fail('Only the host can change settings');
-    room.settings.turnMode = !!turnMode;
-    if (turnMode) {
-      room.turnIndex = Math.max(0, room.order.findIndex((id) => room.players.get(id).connected));
-    }
-    addLog(room, `Turn order ${turnMode ? 'ON' : 'OFF'}`);
     broadcast(room);
   });
 
   socket.on('set-turn', ({ playerId }) => {
     if (!isHost()) return fail('Only the host can set the turn');
+    if (room.round.played.length) return fail('You can only choose who starts before the first card of a round');
     const idx = room.order.indexOf(playerId);
-    if (idx >= 0) room.turnIndex = idx;
+    if (idx >= 0 && room.players.get(playerId).connected) {
+      room.turnIndex = idx;
+      addLog(room, `${room.players.get(playerId).name} will start round ${room.round.n}`);
+    }
+    broadcast(room);
+  });
+
+  socket.on('skip-turn', () => {
+    if (!isHost()) return fail('Only the host can skip a turn');
+    const id = currentTurnId(room);
+    const p = room.players.get(id);
+    if (!p) return;
+    room.round.done.add(id);
+    addLog(room, `${player.name} skipped ${p.name}'s turn`);
+    nextTurn(room);
     broadcast(room);
   });
 
@@ -355,26 +423,42 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
+  function removePlayer(p) {
+    const turnId = currentTurnId(room);
+    const oldIdx = room.turnIndex;
+    room.deck.unshift(...p.hand); // cards go to the bottom of the deck
+    room.players.delete(p.id);
+    room.order = room.order.filter((id) => id !== p.id);
+    room.round.done.delete(p.id);
+    if (room.order.length === 0) return;
+    const idx = room.order.indexOf(turnId);
+    if (idx >= 0) {
+      room.turnIndex = idx;
+      if (room.round.played.length > 0 && pending(room).length === 0) finishRound(room);
+    } else {
+      // it was the removed player's turn: hand it to the next one
+      room.turnIndex = (oldIdx - 1 + room.order.length) % room.order.length;
+      nextTurn(room);
+    }
+  }
+
   socket.on('kick', ({ playerId }) => {
     if (!isHost() || playerId === player.id) return;
     const p = room.players.get(playerId);
     if (!p) return;
-    room.deck.unshift(...p.hand); // cards go to the bottom of the deck
-    room.players.delete(playerId);
-    room.order = room.order.filter((id) => id !== playerId);
     if (p.socketId) {
       io.to(p.socketId).emit('kicked');
       io.sockets.sockets.get(p.socketId)?.leave(room.code);
     }
     io.to(room.code).emit('rtc-leave', { socketId: p.socketId });
+    removePlayer(p);
     addLog(room, `${p.name} was removed`);
     broadcast(room);
   });
 
   // ---- Player actions ----
   const myTurnOk = () => {
-    const t = currentTurnId(room);
-    if (t && t !== player.id) {
+    if (currentTurnId(room) !== player.id) {
       fail("It's not your turn");
       return false;
     }
@@ -385,35 +469,31 @@ io.on('connection', (socket) => {
     if (!room || !player) return;
     if (!myTurnOk()) return;
     if (room.deck.length === 0) return fail('The deck is empty');
+    if (!canDraw(room, player)) {
+      const suit = leadSuit(room);
+      return fail(suit ? `You have ${SUIT_NAME[suit]} cards, so you must play one. Drawing is only for when you have none.` : 'You start this round: play any card from your hand.');
+    }
     player.hand.push(room.deck.pop());
-    markDrawn(room, player);
     addLog(room, `${player.name} drew a card from the deck`);
-    broadcast(room);
-  });
-
-  socket.on('take-table', () => {
-    if (!room || !player) return;
-    if (!myTurnOk()) return;
-    const top = room.table.pop();
-    if (!top) return fail('The table is empty');
-    player.hand.push(top.card);
-    markDrawn(room, player);
-    addLog(room, `${player.name} picked up ${label(top.card)} from the table`);
     broadcast(room);
   });
 
   socket.on('play', ({ cardIds }) => {
     if (!room || !player) return;
     if (!myTurnOk()) return;
-    const ids = Array.isArray(cardIds) ? cardIds : [cardIds];
-    const played = [];
-    for (const id of ids) {
-      const i = player.hand.findIndex((c) => c.id === id);
-      if (i >= 0) played.push(player.hand.splice(i, 1)[0]);
+    const id = Array.isArray(cardIds) ? cardIds[0] : cardIds;
+    const i = player.hand.findIndex((c) => c.id === id);
+    if (i < 0) return;
+    const card = player.hand[i];
+    if (!cardAllowed(room, player, card)) {
+      return fail(`You must follow the opening suit: play a ${SUIT_NAME[leadSuit(room)]} card.`);
     }
-    if (!played.length) return;
-    for (const c of played) room.table.push({ card: c, by: player.name });
-    addLog(room, `${player.name} played ${played.map(label).join(', ')}`);
+    player.hand.splice(i, 1);
+    const opening = room.round.played.length === 0;
+    room.round.played.push({ playerId: player.id, name: player.name, card });
+    room.round.done.add(player.id);
+    addLog(room, opening ? `${player.name} opened round ${room.round.n} with ${label(card)}` : `${player.name} played ${label(card)}`);
+    nextTurn(room);
     broadcast(room);
   });
 
@@ -467,13 +547,6 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
-  socket.on('end-turn', () => {
-    if (!room || !player || !room.settings.turnMode) return;
-    if (currentTurnId(room) !== player.id && !isHost()) return fail("It's not your turn");
-    advanceTurn(room);
-    broadcast(room);
-  });
-
   socket.on('media', ({ mic, cam }) => {
     if (!room || !player) return;
     player.media = { mic: !!mic, cam: !!cam };
@@ -498,11 +571,9 @@ io.on('connection', (socket) => {
 
   socket.on('leave', () => {
     if (!room || !player) return;
-    room.deck.unshift(...player.hand);
-    room.players.delete(player.id);
-    room.order = room.order.filter((id) => id !== player.id);
     socket.to(room.code).emit('rtc-leave', { socketId: socket.id });
     socket.leave(room.code);
+    removePlayer(player);
     addLog(room, `${player.name} left`);
     if (room.hostId === player.id) room.hostId = connectedOrder(room)[0] || room.order[0] || null;
     if (room.order.length === 0) rooms.delete(room.code);
@@ -514,6 +585,7 @@ io.on('connection', (socket) => {
   socket.on('disconnect', () => {
     if (!room || !player || player.socketId !== socket.id) return;
     player.connected = false;
+    player.leftAt = Date.now();
     player.media = { mic: false, cam: false };
     socket.to(room.code).emit('rtc-leave', { socketId: socket.id });
     addLog(room, `${player.name} disconnected`);
@@ -532,16 +604,15 @@ io.on('connection', (socket) => {
         }
       }, 30 * 1000);
     }
-    if (currentTurnId(r) === p.id) advanceTurn(r);
-    if (connectedOrder(r).length === 0) r.emptySince = Date.now();
+    // After the grace period, carry on without them if they haven't returned.
+    setTimeout(() => {
+      if (p.connected || !r.players.has(p.id)) return;
+      recheck(r);
+      broadcast(r);
+    }, GRACE_MS + 500);
+    if (!r.order.some((id) => r.players.get(id).connected)) r.emptySince = Date.now();
     broadcast(r);
   });
 });
-
-function label(c) {
-  if (c.rank === 'JK') return 'Joker';
-  const s = { S: '♠', H: '♥', D: '♦', C: '♣' }[c.suit];
-  return `${c.rank}${s}`;
-}
 
 server.listen(PORT, () => console.log(`Card table running on http://localhost:${PORT}`));

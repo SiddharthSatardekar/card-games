@@ -102,7 +102,7 @@ socket.on('connect', () => {
 });
 
 socket.on('error-msg', (m) => toast(m));
-socket.on('round-result', ({ n, winner }) => toast(winner ? `🏆 ${winner} won round ${n}!` : `Round ${n} ended with no winner`, 'info'));
+socket.on('round-result', ({ n, winner, card }) => toast(`🏆 ${winner} won round ${n} with ${card}!`, 'info'));
 socket.on('kicked', () => {
   alert('The host removed you from the table.');
   leave();
@@ -120,33 +120,29 @@ socket.on('state', (s) => {
 function render() {
   if (!state) return;
   const amHost = state.hostId === state.you;
-  const myTurn = !state.turnId || state.turnId === state.you;
+  const myTurn = state.turnId === state.you;
 
   $('roomCode').textContent = state.code;
   $('deckCount').textContent = state.deckCount;
-  $('tableCount').textContent = state.tableCount;
   $('handCount').textContent = state.hand.length;
+  $('discardCount').textContent = state.discardCount;
   $('deckPile').classList.toggle('empty', state.deckCount === 0);
-  $('drawBtn').disabled = state.deckCount === 0 || !myTurn;
-  $('takeTableBtn').disabled = state.tableCount === 0 || !myTurn;
+  $('drawBtn').disabled = !state.canDraw;
 
   // Turn banner
   const banner = $('turnBanner');
-  if (state.turnId) {
-    const tp = playerById(state.turnId);
-    banner.classList.remove('hidden');
-    banner.classList.toggle('mine', state.turnId === state.you);
-    banner.textContent = state.turnId === state.you ? "⭐ It's your turn!" : `${tp ? tp.name : '?'}'s turn`;
-  } else banner.classList.add('hidden');
-  $('endTurnBtn').classList.toggle('hidden', !state.turnId || (state.turnId !== state.you && !amHost));
-  $('endTurnBtn').textContent = state.turnId === state.you ? 'End my turn' : 'Skip turn';
+  const tp = playerById(state.turnId);
+  banner.classList.toggle('hidden', !tp);
+  banner.classList.toggle('mine', myTurn);
+  banner.textContent = myTurn ? "⭐ It's your turn!" : `${tp ? tp.name : '?'}'s turn`;
 
   // Host panel
   $('hostPanel').classList.toggle('hidden', !amHost);
   if (amHost) {
-    $('turnModeCheck').checked = state.settings.turnMode;
     if (document.activeElement !== $('decksSelect')) $('decksSelect').value = state.settings.decks;
-    if (document.activeElement !== $('jokersCheck')) $('jokersCheck').checked = state.settings.jokers;
+    const skip = !myTurn && !!tp;
+    $('skipTurnBtn').classList.toggle('hidden', !skip);
+    if (skip) $('skipTurnBtn').textContent = `Skip ${tp.name}'s turn`;
   }
 
   renderSeats(amHost);
@@ -154,7 +150,6 @@ function render() {
   renderHand();
   renderGiveSelect();
   renderLog();
-  renderRound(amHost);
   renderScoreboard();
 
   const me = playerById(state.you);
@@ -190,9 +185,9 @@ function renderSeats(amHost) {
     node.classList.toggle('offline', !p.connected);
     node.querySelector('.avatar').textContent = (p.name[0] || '?').toUpperCase();
     node.querySelector('.name').textContent = `${p.id === state.hostId ? '👑 ' : ''}${p.name}${isMe ? ' (you)' : ''}`;
-    const drew = state.round.drawn.includes(p.id);
+    const played = state.round.played.some((x) => x.playerId === p.id);
     node.querySelector('.count').innerHTML = p.connected
-      ? `🂠 ${p.cardCount}${drew ? '<span class="drew" title="Has drawn this round">✓</span>' : ''}${p.wins ? `<span class="wins" title="Rounds won">🏆${p.wins}</span>` : ''}`
+      ? `🂠 ${p.cardCount}${played ? '<span class="drew" title="Has played this round">✓</span>' : ''}${p.wins ? `<span class="wins" title="Rounds won">🏆${p.wins}</span>` : ''}`
       : 'offline';
     const link = isMe || !p.connected ? null : rtc.linkState(p.socketId);
     const badLink = link === 'failed' || link === 'disconnected';
@@ -227,7 +222,7 @@ function renderSeats(amHost) {
       };
       add('◀', 'Move seat left', () => socket.emit('move-seat', { playerId: p.id, dir: -1 }));
       add('▶', 'Move seat right', () => socket.emit('move-seat', { playerId: p.id, dir: 1 }));
-      if (state.settings.turnMode) add('⭐', 'Give turn', () => socket.emit('set-turn', { playerId: p.id }));
+      if (!state.round.played.length && p.connected) add('⭐', 'This player starts the round', () => socket.emit('set-turn', { playerId: p.id }));
       if (!isMe) {
         add('👑', 'Make host', () => confirm(`Make ${p.name} the host?`) && socket.emit('make-host', { playerId: p.id }));
         add('✕', 'Remove player', () => confirm(`Remove ${p.name} from the table?`) && socket.emit('kick', { playerId: p.id }));
@@ -242,28 +237,76 @@ function renderSeats(amHost) {
   }
 }
 
-function renderTable() {
-  const pile = $('tablePile');
-  pile.innerHTML = '';
-  const shown = state.table.slice(-8);
-  if (!shown.length) {
-    pile.innerHTML = '<div class="empty"></div>';
-    return;
+const SUIT_NAMES = { S: 'Spades ♠', H: 'Hearts ♥', D: 'Diamonds ♦', C: 'Clubs ♣' };
+
+// One played card with a name chip under it.
+function trickItem(x, i, winIdx, suit) {
+  const item = document.createElement('div');
+  item.className = 'trick-item';
+  if (i === 0) item.classList.add('opening');
+  if (i === winIdx) item.classList.add('leading');
+  else if (x.card.suit !== suit) item.classList.add('offsuit');
+  if (i === 0) {
+    const tag = document.createElement('span');
+    tag.className = 'tag';
+    tag.textContent = 'OPENING';
+    item.appendChild(tag);
   }
-  const step = 26;
-  const width = (shown.length - 1) * step + parseInt(getComputedStyle(document.documentElement).getPropertyValue('--card-w'));
-  shown.forEach((t, i) => {
-    const el = cardEl(t.card);
-    el.style.left = `calc(50% - ${width / 2}px + ${i * step}px)`;
-    el.title = `Played by ${t.by}`;
-    pile.appendChild(el);
-  });
-  const by = document.createElement('div');
-  by.className = 'by';
-  by.style.left = '50%';
-  by.style.transform = 'translateX(-50%)';
-  by.textContent = `last: ${shown[shown.length - 1].by}`;
-  pile.appendChild(by);
+  item.appendChild(cardEl(x.card));
+  const who = document.createElement('div');
+  who.className = 'who';
+  who.innerHTML = `<i>${escapeHtml((x.name[0] || '?').toUpperCase())}</i>${escapeHtml(x.name)}`;
+  item.appendChild(who);
+  return item;
+}
+
+function renderTable() {
+  const r = state.round;
+  const trick = $('trick');
+  trick.innerHTML = '';
+  if (!r.played.length) {
+    trick.innerHTML = '<div class="empty">Opening card goes here</div>';
+  } else {
+    r.played.forEach((x, i) => trick.appendChild(trickItem(x, i, r.winningIdx, r.leadSuit)));
+  }
+  $('suitLabel').innerHTML = r.leadSuit ? `Suit to follow: <b>${SUIT_NAMES[r.leadSuit]}</b>` : 'Table';
+
+  const connected = state.players.filter((p) => p.connected);
+  $('roundStatus').textContent = `Round ${r.n} · ${r.played.length}/${connected.length} played`;
+
+  // Last round result
+  const lr = state.lastRound;
+  const box = $('lastRound');
+  box.classList.toggle('hidden', !lr);
+  if (lr) {
+    const win = lr.played[lr.winnerIdx];
+    box.innerHTML = `<h3>🏆 ${escapeHtml(lr.winnerName)} won round ${lr.n} with ${win.card.rank}${{ S: '♠', H: '♥', D: '♦', C: '♣' }[win.card.suit]} (highest ${SUIT_NAMES[lr.suit]})</h3><div class="mini"></div>`;
+    const mini = box.querySelector('.mini');
+    lr.played.forEach((x, i) => mini.appendChild(trickItem(x, i, lr.winnerIdx, lr.suit)));
+  }
+
+  // What should I do now?
+  const hint = $('ruleHint');
+  const tp = playerById(state.turnId);
+  const suit = r.leadSuit;
+  const hasSuit = suit && state.hand.some((c) => c.suit === suit);
+  if (state.turnId !== state.you) {
+    hint.innerHTML = tp ? `Waiting for <b>${escapeHtml(tp.name)}</b> to ${r.played.length ? 'play' : 'open the round'}…` : '';
+  } else if (!state.hand.length) {
+    hint.innerHTML = state.deckCount ? 'You have no cards. <b>Draw from the deck</b>.' : 'You have no cards left.';
+  } else if (!suit) {
+    hint.innerHTML = 'You start this round: <b>play any card</b>. Its suit is the one everyone must follow.';
+  } else if (hasSuit) {
+    hint.innerHTML = `You have ${SUIT_NAMES[suit]}, so you <b>must play a ${SUIT_NAMES[suit]} card</b>.`;
+  } else {
+    hint.innerHTML = `You have no ${SUIT_NAMES[suit]}. You may <b>draw from the deck</b> (as many as you like), or <b>play any card</b> (it can't win).`;
+  }
+}
+
+function cardBlocked(c) {
+  const suit = state.round.leadSuit;
+  if (state.turnId !== state.you || !suit || c.suit === suit) return false;
+  return state.hand.some((x) => x.suit === suit);
 }
 
 let dragId = null;
@@ -276,11 +319,19 @@ function renderHand() {
   state.hand.forEach((c) => {
     const el = cardEl(c);
     el.classList.toggle('selected', selected.has(c.id));
+    const blocked = cardBlocked(c);
+    el.classList.toggle('blocked', blocked);
+    if (blocked) el.title = `You must play a ${SUIT_NAMES[state.round.leadSuit]} card`;
     el.draggable = true;
     el.onclick = () => {
-      selected.has(c.id) ? selected.delete(c.id) : selected.add(c.id);
-      el.classList.toggle('selected');
-      updateHandButtons();
+      if (blocked) return toast(`You must follow suit: play a ${SUIT_NAMES[state.round.leadSuit]} card.`);
+      const was = selected.has(c.id);
+      selected.clear(); // one card at a time
+      if (!was) selected.add(c.id);
+      renderHand();
+    };
+    el.ondblclick = () => {
+      if (!blocked && state.turnId === state.you) socket.emit('play', { cardIds: [c.id] });
     };
     el.addEventListener('dragstart', (e) => {
       dragId = c.id;
@@ -318,11 +369,11 @@ function reorder(ids) {
 
 function updateHandButtons() {
   const has = selected.size > 0;
-  const myTurn = !state.turnId || state.turnId === state.you;
+  const myTurn = state.turnId === state.you;
   $('playBtn').disabled = !has || !myTurn;
   $('giveSelect').disabled = !has;
   $('toDeckBtn').disabled = !has;
-  $('playBtn').textContent = has ? `Play ${selected.size} to table` : 'Play to table';
+  $('playBtn').textContent = myTurn ? (has ? 'Play this card' : 'Play card') : 'Not your turn';
 }
 
 function renderGiveSelect() {
@@ -338,37 +389,6 @@ function renderGiveSelect() {
     });
 }
 
-function renderRound(amHost) {
-  const r = state.round;
-  const seats = state.players.filter((p) => p.connected);
-  const drawnCount = seats.filter((p) => r.drawn.includes(p.id)).length;
-  $('roundStatus').textContent = `Round ${r.n} · ${drawnCount}/${seats.length} have drawn`;
-
-  $('roundPanel').classList.toggle('hidden', !r.ready);
-  if (!r.ready) return;
-  const host = playerById(state.hostId);
-  $('roundTitle').textContent = `🏆 Round ${r.n} is over. Who won?`;
-  $('roundWaiting').textContent = amHost
-    ? 'Decide together by your game\'s rules (show hands if needed), then pick the winner:'
-    : `Waiting for ${host ? host.name : 'the host'} to pick the winner…`;
-  $('roundHost').classList.toggle('hidden', !amHost);
-  if (!amHost) return;
-  const choices = $('roundChoices');
-  choices.innerHTML = '';
-  state.players.forEach((p) => {
-    const b = document.createElement('button');
-    b.className = 'primary';
-    b.textContent = `${p.name}${p.id === state.you ? ' (you)' : ''}`;
-    b.onclick = () => socket.emit('round-winner', { playerId: p.id, reshuffle: $('roundReshuffle').checked });
-    choices.appendChild(b);
-  });
-  const none = document.createElement('button');
-  none.className = 'nobody';
-  none.textContent = 'Nobody / tie';
-  none.onclick = () => socket.emit('round-winner', { playerId: null, reshuffle: $('roundReshuffle').checked });
-  choices.appendChild(none);
-}
-
 function renderScoreboard() {
   const rows = [...state.players].sort((a, b) => b.wins - a.wins);
   const top = rows[0]?.wins || 0;
@@ -379,8 +399,8 @@ function renderScoreboard() {
       .join('') +
     `<div class="history">${
       history.length
-        ? history.map((h) => `<div>Round ${h.n}: ${h.winner ? '🏆 ' + escapeHtml(h.winner) : 'no winner'}</div>`).join('')
-        : 'No rounds finished yet. When everyone has drawn, the host picks the winner.'
+        ? history.map((h) => `<div>Round ${h.n}: 🏆 ${escapeHtml(h.winner)} (${h.card})</div>`).join('')
+        : 'No rounds finished yet. The highest card of the opening suit wins each round.'
     }</div>`;
 }
 
@@ -396,7 +416,6 @@ function renderLog() {
 // ---------- Actions ----------
 $('drawBtn').onclick = () => socket.emit('draw');
 $('deckPile').onclick = () => !$('drawBtn').disabled && socket.emit('draw');
-$('takeTableBtn').onclick = () => socket.emit('take-table');
 $('playBtn').onclick = () => {
   socket.emit('play', { cardIds: orderedSelection() });
   selected.clear();
@@ -425,7 +444,6 @@ $('revealBtn').onclick = () => {
   const me = playerById(state.you);
   socket.emit('reveal', { on: !me?.revealed });
 };
-$('endTurnBtn').onclick = () => socket.emit('end-turn');
 
 function orderedSelection() {
   return state.hand.filter((c) => selected.has(c.id)).map((c) => c.id);
@@ -434,16 +452,17 @@ function orderedSelection() {
 // Host
 $('newGameBtn').onclick = () => {
   if (state.players.some((p) => p.cardCount > 0) && !confirm('Collect everyone\'s cards and start with a fresh shuffled deck?')) return;
-  socket.emit('shuffle', { decks: $('decksSelect').value, jokers: $('jokersCheck').checked });
+  socket.emit('shuffle', { decks: $('decksSelect').value });
 };
 $('dealBtn').onclick = () => socket.emit('deal', { count: $('dealCount').value });
 $('dealAllBtn').onclick = () => socket.emit('deal', { count: 0 });
 $('reshuffleBtn').onclick = () => socket.emit('reshuffle-deck');
-$('tableToDeckBtn').onclick = () => socket.emit('table-to-deck');
-$('roundKeepBtn').onclick = () => socket.emit('round-dismiss');
-$('pickWinnerBtn').onclick = () => socket.emit('round-open');
+$('refillBtn').onclick = () => socket.emit('refill-deck');
+$('skipTurnBtn').onclick = () => {
+  const tp = playerById(state.turnId);
+  if (tp && confirm(`Skip ${tp.name}'s turn? They won't play a card this round.`)) socket.emit('skip-turn');
+};
 $('resetScoresBtn').onclick = () => confirm('Reset everyone\'s wins to 0 and start again from round 1?') && socket.emit('reset-scores');
-$('turnModeCheck').onchange = (e) => socket.emit('settings', { turnMode: e.target.checked });
 
 // Top bar
 $('copyLinkBtn').onclick = async () => {

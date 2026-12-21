@@ -136,11 +136,11 @@ button.media .level i { display: block; height: 100%; width: 0; background: #7ff
   box-shadow: inset 0 0 40px rgba(0,0,0,.45);
 }
 .turn-banner {
-  position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+  position: absolute; top: 10px; right: 14px;
   background: rgba(0,0,0,.55); padding: 4px 14px; border-radius: 20px; font-size: 14px; white-space: nowrap;
 }
 .turn-banner.mine { background: var(--accent); color: #1b1b1b; font-weight: 700; }
-.piles { display: flex; gap: 40px; justify-content: center; align-items: flex-start; flex-wrap: wrap; padding-top: 20px; }
+.piles { display: flex; gap: 40px; justify-content: center; align-items: flex-start; flex-wrap: wrap; padding-top: 34px; }
 .pile { display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .pile-label { font-size: 13px; color: #d5eadc; }
 .table-pile { position: relative; height: calc(var(--card-h) + 10px); min-width: 240px; margin-bottom: 14px; }
@@ -194,14 +194,29 @@ label.check { cursor: pointer; }
 .hint { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
 
 /* Rounds & scores */
-.round-panel { background: #2a2410; border: 2px solid var(--accent); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
-.round-panel h3 { margin: 0; font-size: 18px; color: var(--accent); }
-.round-panel .muted { margin: 0; color: #e8dcb5; }
-.round-choices { display: flex; flex-wrap: wrap; gap: 8px; }
-.round-choices button { font-weight: 600; }
-.round-choices button.nobody { opacity: .8; font-weight: 400; }
-.round-options { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-top: 4px; font-size: 14px; }
 .round-status { position: absolute; top: 10px; left: 14px; font-size: 13px; color: #d5eadc; background: rgba(0,0,0,.35); padding: 3px 10px; border-radius: 12px; }
+.trick-wrap { min-width: 260px; }
+.trick { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; min-height: calc(var(--card-h) + 40px); align-items: flex-start; }
+.trick .empty { width: var(--card-w); height: var(--card-h); border: 2px dashed rgba(255,255,255,.3); border-radius: 8px; display: grid; place-items: center; text-align: center; font-size: 11px; color: #d5eadc; padding: 4px; }
+.trick-item { display: flex; flex-direction: column; align-items: center; gap: 4px; position: relative; }
+.trick-item .who { display: flex; align-items: center; gap: 4px; font-size: 12px; color: #fff; background: rgba(0,0,0,.4); border-radius: 10px; padding: 1px 8px 1px 2px; max-width: calc(var(--card-w) + 30px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trick-item .who i { font-style: normal; width: 18px; height: 18px; border-radius: 50%; background: #234a35; color: var(--accent); display: grid; place-items: center; font-weight: 700; font-size: 11px; flex: none; }
+.trick-item .tag { position: absolute; top: -10px; left: 50%; transform: translateX(-50%); font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 8px; white-space: nowrap; z-index: 2; }
+.trick-item.opening .card { outline: 4px solid var(--accent); }
+.trick-item.opening .tag { background: var(--accent); color: #1b1b1b; }
+.trick-item.leading .card { box-shadow: 0 0 0 4px #3ddc84, 0 0 18px rgba(61,220,132,.6); }
+.trick-item.offsuit .card { opacity: .7; }
+.rule-hint { text-align: center; margin: 14px 0 0; font-size: 15px; color: #fff; }
+.rule-hint b { color: var(--accent); }
+.last-round { background: #2a2410; border: 2px solid var(--accent); border-radius: 12px; padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; }
+.last-round h3 { margin: 0; font-size: 16px; color: var(--accent); }
+.last-round .mini { display: flex; flex-wrap: wrap; gap: 10px; }
+.last-round .trick-item { --card-w: 40px; --card-h: 58px; }
+.last-round .trick-item .card { font-size: 11px; }
+.hand .card.blocked { opacity: .35; cursor: not-allowed; }
+.hand .card.blocked:hover { transform: none; }
+.rules ol { margin: 0; padding-left: 18px; font-size: 13px; color: #d5eadc; display: flex; flex-direction: column; gap: 5px; }
+.rules b { color: var(--accent); }
 .scoreboard { font-size: 14px; display: flex; flex-direction: column; gap: 4px; }
 .scoreboard .score-row { display: flex; justify-content: space-between; }
 .scoreboard .score-row.leader b { color: var(--accent); }
