@@ -363,10 +363,14 @@ function renderHand() {
     if (blocked) el.title = `You must play a ${SUIT_NAMES[state.round.leadSuit]} card`;
     el.draggable = true;
     el.onclick = () => {
-      if (blocked) return toast(`You must follow suit: play a ${SUIT_NAMES[state.round.leadSuit]} card.`);
+      if (blocked) {
+        Sfx.play('nope');
+        return toast(`You must follow suit: play a ${SUIT_NAMES[state.round.leadSuit]} card.`);
+      }
       const was = selected.has(c.id);
       selected.clear(); // one card at a time
       if (!was) selected.add(c.id);
+      Sfx.play(was ? 'unselect' : 'select');
       renderHand();
     };
     el.ondblclick = () => {
@@ -531,7 +535,7 @@ function orderedSelection() {
 
 // Host
 $('endMatchBtn').onclick = () => {
-  if (!confirm('End the match? This shows the winner, collects ALL cards (everyone\'s hands too) into a fresh shuffled deck, and resets every score to 0.')) return;
+  if (!confirm('Are you sure you want to end the game?\n\nAll cards (everyone\'s hands too) go back into the deck and all scores reset to 0.')) return;
   socket.emit('end-match', { decks: $('decksSelect').value });
 };
 $('dealBtn').onclick = () => socket.emit('deal', { count: $('dealCount').value });
@@ -1036,7 +1040,10 @@ const Sfx = (() => {
     src.start(t);
   }
   const sounds = {
-    card: () => { swish(0.1, { freq: 2200 }); tone(180, 0.08, { vol: 0.08, at: 0.05 }); },
+    card: () => { swish(0.12, { freq: 2000, vol: 0.4 }); tone(150, 0.12, { type: 'triangle', vol: 0.22, at: 0.06, to: 90 }); },
+    select: () => { tone(880, 0.06, { type: 'square', vol: 0.05 }); tone(1320, 0.05, { type: 'sine', vol: 0.06, at: 0.04 }); },
+    unselect: () => tone(600, 0.06, { type: 'sine', vol: 0.05, to: 400 }),
+    nope: () => tone(140, 0.15, { type: 'sawtooth', vol: 0.06 }),
     draw: () => swish(0.12, { freq: 3500, vol: 0.2 }),
     deal: () => { for (let i = 0; i < 6; i++) swish(0.06, { at: i * 0.07, freq: 2800 + i * 120, vol: 0.18 }); },
     turn: () => { tone(660, 0.15, { vol: 0.1 }); tone(990, 0.25, { vol: 0.1, at: 0.12 }); },
@@ -1140,26 +1147,8 @@ function playRoundFx(r) {
   }, 3400));
 }
 
-function playMatchFx(m) {
+function playMatchFx() {
   clearFx();
-  const fx = $('winFx');
-  const title = m.winners.length
-    ? `🏁 ${m.winners.map(escapeHtml).join(' & ')} win${m.winners.length > 1 ? '' : 's'} the match!`
-    : '🏁 Match over';
-  const rows = m.standings
-    .map((x, i) => `<div class="standing ${m.top > 0 && x.wins === m.top ? 'top' : ''}"><span>${i + 1}. ${escapeHtml(x.name)}</span><b>🏆 ${x.wins}</b></div>`)
-    .join('');
-  fx.innerHTML = `
-    <div class="fx-stage match">
-      <div class="poof"></div>
-      <div class="fx-banner">${title}</div>
-      <div class="fx-sub">${m.rounds} round${m.rounds === 1 ? '' : 's'} played. All cards are back in a fresh deck and scores are reset.</div>
-      <div class="standings">${rows}</div>
-      <button class="primary fx-close">New match</button>
-    </div>`;
-  fx.classList.remove('hidden');
-  confettiBurst(fx.querySelector('.fx-stage'), 110);
-  Sfx.play('poof');
-  Sfx.play('match');
-  fx.querySelector('.fx-close').onclick = clearFx;
+  Sfx.play('deal');
+  toast('🏁 Game ended. All cards are back in the deck and scores are reset.', 'info');
 }

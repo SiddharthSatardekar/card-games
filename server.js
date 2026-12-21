@@ -333,23 +333,17 @@ io.on('connection', (socket) => {
   // ---- Host controls ----
   // End the match: announce the final standings, collect every card (hands,
   // table, played rounds) into a fresh shuffled deck and reset all scores.
+  // End the match: collect every card (hands, table, played rounds) into a
+  // fresh shuffled deck and reset all scores.
   socket.on('end-match', ({ decks } = {}) => {
-    if (!isHost()) return fail('Only the host can end the match');
-    const standings = room.order
-      .map((id) => room.players.get(id))
-      .map((p) => ({ name: p.name, wins: p.wins || 0 }))
-      .sort((a, b) => b.wins - a.wins);
-    const top = standings[0]?.wins || 0;
-    const winners = top > 0 ? standings.filter((x) => x.wins === top).map((x) => x.name) : [];
-    const rounds = room.history.length;
+    if (!isHost()) return fail('Only the host can end the game');
     room.settings.decks = Math.min(Math.max(parseInt(decks) || room.settings.decks || 1, 1), 4);
     collectAll(room);
     for (const p of room.players.values()) p.wins = 0;
     room.history = [];
     room.round = freshRound(1);
-    addLog(room, winners.length ? `🏁 Match over! ${winners.join(' & ')} won with ${top} round${top === 1 ? '' : 's'}` : '🏁 Match over (no rounds were finished)');
-    addLog(room, `All cards collected into a fresh shuffled deck (${room.deck.length} cards). Scores reset.`);
-    io.to(room.code).emit('match-over', { standings, winners, top, rounds });
+    addLog(room, `🏁 ${player.name} ended the game. All cards are back in a fresh shuffled deck (${room.deck.length} cards) and scores are reset.`);
+    io.to(room.code).emit('match-over', {});
     broadcast(room);
   });
 
