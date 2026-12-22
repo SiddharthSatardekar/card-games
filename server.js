@@ -15,11 +15,44 @@ app.use(express.static(path.join(__dirname, 'public')));
 // ICE servers for voice/video. STUN finds a direct path, which works on the
 // same Wi-Fi and many home networks. Players on different networks (other
 // countries, mobile data, strict routers) need a TURN relay:
+//   - Cloudflare (free up to 1,000 GB a month): set CLOUDFLARE_TURN_KEY_ID and
+//     CLOUDFLARE_TURN_API_TOKEN; short-lived credentials are fetched and cached.
+//     When set, Cloudflare is used instead of Metered.
 //   - Metered.ca: set METERED_API_KEY (and METERED_APP if the app isn't
 //     "cardgames"); relay details are fetched from Metered and cached.
 //   - Any other TURN service: set TURN_URL (comma-separated), TURN_USER, TURN_PASS.
 const STUN = { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] };
 let meteredCache = { at: 0, servers: null };
+let cloudflareCache = { at: 0, servers: null };
+
+async function cloudflareServers() {
+  const id = process.env.CLOUDFLARE_TURN_KEY_ID;
+  const token = process.env.CLOUDFLARE_TURN_API_TOKEN;
+  if (!id || !token) return null;
+  // credentials live 24 hours; refresh after 12 so nobody gets a stale one
+  if (cloudflareCache.servers && Date.now() - cloudflareCache.at < 12 * 60 * 60 * 1000) return cloudflareCache.servers;
+  try {
+    const r = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(id.trim())}/credentials/generate-ice-servers`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token.trim()}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ttl: 86400 }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const body = await r.json();
+    const list = Array.isArray(body.iceServers) ? body.iceServers : [body.iceServers].filter(Boolean);
+    // keep only the TURN relays, and drop port 53, which browsers block
+    const servers = list
+      .map((x) => ({ ...x, urls: [].concat(x.urls).filter((u) => !u.startsWith('stun:') && !/:53(\?|$)/.test(u)) }))
+      .filter((x) => x.urls.length);
+    if (!servers.length) throw new Error('empty answer');
+    cloudflareCache = { at: Date.now(), servers };
+    return servers;
+  } catch (e) {
+    console.error('Could not get TURN servers from Cloudflare:', e.message);
+    return cloudflareCache.servers; // last good answer, if any
+  }
+}
 
 async function meteredServers() {
   const key = process.env.METERED_API_KEY;
@@ -43,7 +76,9 @@ async function meteredServers() {
 
 app.get('/config', async (req, res) => {
   const iceServers = [STUN];
-  const metered = await meteredServers();
+  const cloudflare = await cloudflareServers();
+  if (cloudflare) iceServers.push(...cloudflare);
+  const metered = cloudflare ? null : await meteredServers();
   if (metered) iceServers.push(...metered.filter((x) => !String(x.urls).startsWith('stun:')));
   if (process.env.TURN_URL) {
     iceServers.push({

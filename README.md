@@ -74,7 +74,11 @@ Players on the same Wi-Fi connect directly. Players on different networks
 (other countries, mobile data, strict routers) need a relay. On Render, add
 environment variables for one of:
 
-- **Metered.ca:** `METERED_API_KEY` (from the Metered dashboard), plus
+- **Cloudflare (recommended, free up to 1,000 GB a month):** in the Cloudflare
+  dashboard go to Realtime → TURN Server, create a TURN key, then set
+  `CLOUDFLARE_TURN_KEY_ID` (the key's ID) and `CLOUDFLARE_TURN_API_TOKEN` (its
+  API token). When these are set, Metered is not used.
+- **Metered.ca (free plan is only 500 MB a month):** `METERED_API_KEY` (from the Metered dashboard), plus
   `METERED_APP` if your Metered app name isn't `cardgames`.
 - **Any TURN service:** `TURN_URL` (comma-separated `turn:`/`turns:` URLs),
   `TURN_USER`, `TURN_PASS`.
