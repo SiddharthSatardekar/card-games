@@ -34,7 +34,7 @@ app.get('/table/:code', (req, res) => {
 function tableInfo(code) {
   const room = typeof code === 'string' && rooms.get(code.trim().toUpperCase());
   if (!room) return null;
-  const count = [...room.players.values()].filter((p) => p.connected).length;
+  const count = [...room.players.values()].filter((p) => p.connected && !p.bot).length;
   return { host: room.players.get(room.hostId)?.name || 'a friend', count, playing: room.phase === 'playing' };
 }
 
@@ -293,11 +293,13 @@ function addLog(room, text) {
 // for a short grace period before the game moves on without them. When fewer
 // than two players are still connected, the game waits instead of playing on.
 const GRACE_MS = 20 * 1000;
+const humanHere = (room) => [...room.players.values()].some((p) => p.connected && !p.bot);
 function present(p) {
   if (!p) return false;
   if (p.connected || Date.now() - (p.leftAt || 0) < GRACE_MS) return true;
   const { room } = p;
   if (room.phase !== 'playing') return false;
+  if (!humanHere(room)) return true; // computer players don't play on by themselves
   return [...room.players.values()].filter((x) => x.connected && !x.waiting && !x.sittingOut).length < 2;
 }
 
@@ -312,7 +314,7 @@ function connectedOrder(room) {
 }
 
 function nextHost(room) {
-  return room.order.find((id) => room.players.get(id).connected) || null;
+  return room.order.find((id) => room.players.get(id).connected && !room.players.get(id).bot) || null;
 }
 
 // Team games: seats alternate between team 0 and team 1. Teams are fixed when
@@ -507,6 +509,7 @@ function publicState(room, viewerId) {
         name: p.name,
         socketId: p.socketId,
         connected: p.connected,
+        bot: !!p.bot,
         cardCount: p.hand.length,
         wins: p.wins || 0,
         tonight: p.tonight || 0,
@@ -545,6 +548,114 @@ function armTurnTimer(room) {
   }, Math.max(0, left));
 }
 
+// ---------- Computer players ----------
+// They only look at what a person in their seat could see: their own hand, the
+// cards on the table and the Hukum suit.
+const BOT_NAMES = ['Raja', 'Rani', 'Joker'];
+const MAX_BOTS = BOT_NAMES.length;
+const botsIn = (room) => [...room.players.values()].filter((p) => p.bot);
+
+function addBot(room) {
+  const taken = botsIn(room).map((p) => p.name);
+  const p = {
+    id: crypto.randomUUID(),
+    room,
+    bot: true,
+    name: BOT_NAMES.find((n) => !taken.includes(n)),
+    tonight: 0,
+    waiting: false,
+    socketId: null,
+    connected: true,
+    hand: [],
+    revealed: false,
+    media: { mic: false, cam: false },
+  };
+  room.players.set(p.id, p);
+  room.order.push(p.id);
+  addLog(room, `${p.name} (computer) joined`);
+}
+
+function botCard(room, p) {
+  const { teams } = game(room);
+  const { played } = room.round;
+  const { trump } = room;
+  const v = (c) => RANK_VALUE[c.rank];
+  // What a card is worth keeping: in team games 10s and Hukum are precious.
+  const cost = (c) => v(c) + (teams && c.rank === '10' ? 50 : 0) + (trump && c.suit === trump ? 100 : 0);
+  const by = (f) => (a, b) => f(a) - f(b);
+  const hand = p.hand.filter((c) => cardAllowed(room, p, c)).sort(by(cost));
+  const cheapest = hand[0];
+  const count = (suit) => p.hand.filter((c) => c.suit === suit).length;
+  const lead = leadSuit(room);
+
+  if (!lead) {
+    const strong = hand.filter((c) => !(teams && c.rank === '10') && c.suit !== trump).sort((a, b) => v(b) - v(a) || count(b.suit) - count(a.suit));
+    return strong[0] && (!teams || v(strong[0]) >= 13) ? strong[0] : cheapest;
+  }
+
+  const winning = played[winningIndex(room)];
+  const best = winning.card;
+  const last = pending(room).length === 1;
+  const setsHukum = game(room).hukum && !trump && hand[0].suit !== lead;
+  const beats = hand.filter((c) => {
+    if (setsHukum) return true;
+    if (c.suit === best.suit) return v(c) > v(best);
+    return !!trump && c.suit === trump;
+  });
+  const ten = teams && hand.find((c) => c.rank === '10' && (!trump || c.suit !== trump));
+
+  if (teams && room.players.get(winning.playerId)?.team === p.team) {
+    // Partner is winning: hand over a 10 if that looks safe, otherwise save cards.
+    return ten && (last || v(best) === 14) ? ten : cheapest;
+  }
+  if (!beats.length) return cheapest;
+  if (last) return (teams && beats.find((c) => c.rank === '10')) || beats[0];
+  if (setsHukum) return [...hand].sort((a, b) => count(b.suit) - count(a.suit) || cost(a) - cost(b))[0];
+  if (hand[0].suit !== lead) {
+    const worth = played.some((x) => x.card.rank === '10') || played.length >= pending(room).length;
+    return worth ? beats[0] : cheapest; // cut with a small Hukum
+  }
+  const top = beats.filter((c) => !(teams && c.rank === '10')).at(-1);
+  return top && v(top) >= 12 ? top : cheapest;
+}
+
+function botMove(room, p) {
+  // Can't follow: try the deck once, then throw something away.
+  const cantFollow = leadSuit(room) && !p.hand.some((c) => c.suit === leadSuit(room));
+  if (p.botDrawKey !== room.turnKey) {
+    p.botDrawKey = room.turnKey;
+    p.botDraws = 0;
+  }
+  if (canDraw(room, p) && (!p.hand.length || (cantFollow && p.botDraws < 1))) {
+    p.botDraws += 1;
+    return drawCard(room, p);
+  }
+  return playCard(room, p, botCard(room, p));
+}
+
+// Play for a computer player after a short, human-looking pause.
+function armBot(room) {
+  const p = room.phase === 'playing' ? room.players.get(currentTurnId(room)) : null;
+  const key = p?.bot && humanHere(room) ? `${room.turnKey}:${p.hand.length}` : '';
+  if (key === room.botKey) return; // already thinking about this move
+  clearTimeout(room.botTimer);
+  room.botKey = key;
+  if (!key) return;
+  const pause = Math.max(0, room.turnSince - Date.now()) + 800 + crypto.randomInt(700);
+  room.botTimer = setTimeout(() => {
+    room.botKey = '';
+    if (rooms.get(room.code) !== room || room.phase !== 'playing' || currentTurnId(room) !== p.id || !canAct(room, p)) return;
+    botMove(room, p);
+    broadcast(room);
+  }, pause);
+}
+
+function drawCard(room, player) {
+  player.hand.push(room.deck.pop());
+  room.turnSince = Date.now(); // still busy: restart the turn clock
+  addLog(room, `${player.name} drew a card from the deck`);
+}
+
 // Put an allowed card on the table and move the turn on.
 function playCard(room, player, card) {
   const opening = room.round.played.length === 0;
@@ -570,6 +681,7 @@ function broadcast(room) {
     room.turnSince = Date.now() + pause;
   }
   armTurnTimer(room);
+  armBot(room);
   for (const p of room.players.values()) {
     if (p.connected && p.socketId) io.to(p.socketId).emit('state', publicState(room, p.id));
   }
@@ -618,8 +730,8 @@ io.on('connection', (socket) => {
       room = createRoom();
     }
 
-    let existing = playerId && room.players.get(playerId);
-    if (existing) {
+    const existing = playerId && room.players.get(playerId);
+    if (existing && !existing.bot) {
       player = existing;
       player.name = name;
       player.socketId = socket.id;
@@ -663,7 +775,7 @@ io.on('connection', (socket) => {
     const seats = connectedOrder(room);
     if (seats.length < 2) return fail('You need at least 2 players. Send the invite link to a friend.');
     if (g.teams && seats.length % 2) {
-      return fail(`${g.name} needs an even number of players (${seats.length} now). Tap someone's picture and pick Sit out.`);
+      return fail(`${g.name} needs an even number of players (${seats.length} now). Add a computer player, or tap someone's picture and pick Sit out.`);
     }
     collectAll(room);
     if (g.teams) {
@@ -757,6 +869,26 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
+  // Computer players join or leave between games.
+  socket.on('set-bots', ({ count } = {}) => {
+    if (!isHost()) return fail('Only the host can add computer players');
+    if (room.phase === 'playing') return fail('End the game first to change this');
+    if (!Number.isInteger(count) || count < 0 || count > MAX_BOTS) return;
+    while (botsIn(room).length < count) {
+      if (room.order.length >= 12) {
+        fail('The table is full (12 players max)');
+        break;
+      }
+      addBot(room);
+    }
+    while (botsIn(room).length > count) {
+      const p = botsIn(room).at(-1);
+      removePlayer(p);
+      addLog(room, `${p.name} (computer) left`);
+    }
+    broadcast(room);
+  });
+
   socket.on('set-game', ({ game: id } = {}) => {
     if (!isHost()) return fail('Only the host can choose the game');
     if (!Object.hasOwn(GAMES, id) || id === room.settings.game) return;
@@ -834,7 +966,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('make-host', ({ playerId }) => {
-    if (!isHost() || !room.players.get(playerId)) return;
+    if (!isHost() || !room.players.get(playerId) || room.players.get(playerId).bot) return;
     room.hostId = playerId;
     addLog(room, `${room.players.get(playerId).name} is now the host`);
     broadcast(room);
@@ -874,7 +1006,7 @@ io.on('connection', (socket) => {
       io.to(p.socketId).emit('kicked');
       io.sockets.sockets.get(p.socketId)?.leave(room.code);
     }
-    io.to(room.code).emit('rtc-leave', { socketId: p.socketId });
+    if (p.socketId) io.to(room.code).emit('rtc-leave', { socketId: p.socketId });
     removePlayer(p);
     addLog(room, `${p.name} was removed`);
     broadcast(room);
@@ -898,9 +1030,7 @@ io.on('connection', (socket) => {
       const suit = leadSuit(room);
       return fail(suit ? `You have ${SUIT_NAME[suit]} cards, so you must play one. Drawing is only for when you have none.` : 'You start this round: play any card from your hand.');
     }
-    player.hand.push(room.deck.pop());
-    room.turnSince = Date.now(); // still busy: restart the turn clock
-    addLog(room, `${player.name} drew a card from the deck`);
+    drawCard(room, player);
     broadcast(room);
   });
 
@@ -997,8 +1127,9 @@ io.on('connection', (socket) => {
     socket.leave(room.code);
     removePlayer(player);
     addLog(room, `${player.name} left`);
-    if (room.hostId === player.id) room.hostId = nextHost(room) || room.order[0] || null;
-    if (room.order.length === 0) rooms.delete(room.code);
+    const people = room.order.filter((id) => !room.players.get(id).bot);
+    if (room.hostId === player.id) room.hostId = nextHost(room) || people[0] || null;
+    if (!people.length) rooms.delete(room.code); // only computer players left
     else broadcast(room);
     room = null;
     player = null;
@@ -1032,7 +1163,7 @@ io.on('connection', (socket) => {
       recheck(r);
       broadcast(r);
     }, GRACE_MS + 500);
-    if (!r.order.some((id) => r.players.get(id).connected)) r.emptySince = Date.now();
+    if (!humanHere(r)) r.emptySince = Date.now();
     broadcast(r);
   });
 });

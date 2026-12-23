@@ -464,7 +464,7 @@ function renderSeats() {
     cls('idle', p.waiting || p.sittingOut);
     cls('team-0', p.team === 0);
     cls('team-1', p.team === 1);
-    node.querySelector('.avatar').textContent = (p.name[0] || '?').toUpperCase();
+    node.querySelector('.avatar').textContent = p.bot ? '🤖' : (p.name[0] || '?').toUpperCase();
     node.querySelector('.nm').textContent = isMe ? 'You' : p.name;
     node.querySelector('.bubble').setAttribute('aria-label', isMe ? 'You: send a reaction' : `${p.name}: options`);
     node.querySelector('.crown').classList.toggle('hidden', p.id !== state.hostId);
@@ -660,6 +660,10 @@ function renderCenter() {
 const TIMERS = [0, 30, 60, 90, 120];
 const timerText = (t = state.settings.timer) => (t ? `${t} sec` : 'off');
 const timerRow = () => `<div class="timerow"><span>Turn timer</span>${TIMERS.map((t) => `<button data-act="timer" data-v="${t}" aria-pressed="${t === state.settings.timer}" aria-label="${t ? `${t} seconds` : 'No limit'}">${t || 'Off'}</button>`).join('')}</div>`;
+const botRow = () => {
+  const now = state.players.filter((p) => p.bot).length;
+  return `<div class="timerow"><span>Computer players</span>${[0, 1, 2, 3].map((n) => `<button data-act="bots" data-v="${n}" aria-pressed="${n === now}">${n}</button>`).join('')}</div>`;
+};
 function waitingHtml() {
   const n = readyPlayers().length;
   if (!amHost()) {
@@ -667,10 +671,10 @@ function waitingHtml() {
   }
   const chips = state.games.map((g) => `<button data-act="game" data-id="${g.id}" aria-pressed="${g.id === state.game.id}">${escapeHtml(g.short)}</button>`).join('');
   const odd = state.game.teams && n % 2;
-  const line = n < 2 ? 'Tap Invite and send the link to your friends'
-    : odd ? `${plural(n, 'player')}: ${escapeHtml(state.game.short)} needs an even number. Tap a player to let them sit out.`
+  const line = n < 2 ? 'Invite friends, or <button class="link" data-act="options">add computer players</button>'
+    : odd ? `${plural(n, 'player')}: ${escapeHtml(state.game.short)} needs an even number. <button class="link" data-act="options">Add a computer player</button> or tap someone to let them sit out.`
     : `${plural(n, 'player')} · ${plural(state.settings.decks, 'pack')} · ${plural(cardsEach(), 'card')} each · <button class="link" data-act="options">change</button>`;
-  return `<div class="chips">${chips}</div><button class="gold big" data-act="deal" ${n < 2 || odd ? 'disabled' : ''}>Deal cards</button>${timerRow()}<p class="waitline">${line}</p>`;
+  return `<div class="chips">${chips}</div><button class="gold big" data-act="deal" ${n < 2 || odd ? 'disabled' : ''}>Deal cards</button>${botRow()}${timerRow()}<p class="waitline">${line}</p>`;
 }
 
 // ---------- Scoreboard ----------
@@ -1086,6 +1090,7 @@ function openPlayerMenu(id, node) {
   const link = p.connected ? rtc.linkState(p.socketId) : null;
   let html = `<h3>${name}</h3>`;
   const facts = [
+    p.bot ? 'Computer player' : '',
     p.id === state.hostId ? 'Host' : '',
     inGame ? plural(p.cardCount, 'card') : '',
     inGame ? `${plural(p.wins, 'round')} won` : '',
@@ -1103,7 +1108,7 @@ function openPlayerMenu(id, node) {
       if (state.game.teams) host += item('sit-out', p.sittingOut ? `Bring ${name} back` : 'Sit out', p.sittingOut ? '' : 'for an odd number of players', '', d);
       if (state.players.length > 2) host += item('seat', 'Swap with the next seat', '', '', `${d} data-dir="1"`);
     }
-    if (p.connected) host += item('make-host', 'Make host', '', '', d);
+    if (p.connected && !p.bot) host += item('make-host', 'Make host', '', '', d);
     host += item('kick', 'Remove from table', '', 'danger', d);
     html += `<h3 class="host">Host</h3>${host}`;
   }
@@ -1136,6 +1141,7 @@ function openRules() {
     <ul><li><b>Tap</b> a card to select it, and tap it <b>again</b> to play it. Or just <b>swipe</b> it up to the table.</li>
     <li>Tap the deck to draw when it glows. Your hand sorts itself.</li>
     <li>Tap your own picture to send a reaction. Tap a friend’s picture to give them a card.</li>
+    <li>Short of players? The host can add up to three computer players 🤖 before dealing.</li>
     <li>The game ends by itself when the cards run out, and games won add up through the evening.</li>
     <li><b>Host 👑:</b> to hand over, tap a player’s picture and pick <b>Make host</b>. If the host leaves, or is gone for 30 seconds, the next player becomes host.</li></ul>`);
 }
@@ -1147,6 +1153,7 @@ function openOptions() {
       <div class="opt"><span>Packs of cards</span><div class="step"><button data-act="packs" data-by="-1" aria-label="Fewer packs">−</button><output>${state.settings.decks}</output><button data-act="packs" data-by="1" aria-label="More packs">+</button></div></div>
       ${teams ? '<p class="note">This game always deals every card.</p>' : `<div class="opt"><span>Cards each</span><div class="step"><button data-act="cards" data-by="-1" aria-label="Fewer cards">−</button><output>${state.settings.cards ? cardsEach() : 'All'}</output><button data-act="cards" data-by="1" aria-label="More cards">+</button></div></div>
       <button data-act="cards-all" aria-pressed="${!state.settings.cards}">${state.settings.cards ? 'Deal the whole deck' : 'Deal 7 each instead'}</button>`}
+      <div class="opt">${botRow()}</div>
       <div class="timer"><span>Time for each turn</span><div class="chips">${TIMERS.map((t) => `<button data-act="timer" data-v="${t}" aria-pressed="${t === state.settings.timer}">${t || 'Off'}</button>`).join('')}</div>
       <p class="note">${state.settings.timer ? `After ${state.settings.timer} seconds the player’s lowest card is played for them.` : 'No limit: everyone takes the time they need.'}</p></div>
       <p class="note">${plural(readyPlayers().length, 'player')} · ${plural(cardsEach(), 'card')} each</p><button class="gold" data-act="close-sheet">Done</button>`;
@@ -1172,6 +1179,7 @@ const ACTIONS = {
   packs: (d) => setOptions({ decks: state.settings.decks + Number(d.by) }),
   cards: (d) => setOptions({ cards: Math.max(1, cardsEach() + Number(d.by)) }),
   timer: (d) => setOptions({ timer: Number(d.v) }),
+  bots: (d) => socket.emit('set-bots', { count: Number(d.v) }),
   'cards-all': () => setOptions({ cards: state.settings.cards ? 0 : 7 }),
   'close-sheet': closeSheet,
   choose: () => socket.emit('choose-game'),
