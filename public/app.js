@@ -192,7 +192,9 @@ function render() {
   // Which game, and its rules
   $('gameChip').textContent = `🎴 ${state.game.name}`;
   $('rulesGameName').textContent = state.game.name;
-  $('rulesList').innerHTML = state.game.rules.map((x) => `<li>${x}</li>`).join('');
+  $('rulesList').innerHTML = state.game.rules.concat(
+    '<b>Host:</b> the host (👑) can hand over to someone else: press 👑 on that player\'s profile (on a phone, tap their profile first). If the host leaves, or is disconnected for 30 seconds, the next player becomes host.'
+  ).map((x) => `<li>${x}</li>`).join('');
 
   // Host toolbar (top bar)
   $('hostBar').classList.toggle('hidden', !amHost);
