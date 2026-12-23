@@ -7,7 +7,8 @@ const { Server } = require('socket.io');
 
 const app = express();
 const server = http.createServer(app);
-const io = new Server(server);
+// Updates are packed before sending: far less mobile data, as most of it repeats.
+const io = new Server(server, { perMessageDeflate: { threshold: 512 } });
 
 const PORT = process.env.PORT || 3000;
 
@@ -17,9 +18,9 @@ const INDEX = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf
 const escapeAttr = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 app.get('/', (req, res) => {
   const t = tableInfo(req.query.room);
-  const title = t ? `Join ${t.host}’s card table` : 'Card Table';
+  const title = t ? `Join ${t.name || `${t.host}’s card table`}` : 'Card Table';
   const text = t
-    ? `${t.count} ${t.count === 1 ? 'friend is' : 'friends are'} already ${t.playing ? 'playing' : 'here'}. Tap to join.`
+    ? t.count ? `${t.count} ${t.count === 1 ? 'friend is' : 'friends are'} already ${t.playing ? 'playing' : 'here'}. Tap to join.` : 'Tap to sit down. This link always works.'
     : 'Play cards with friends online, with voice and video.';
   res.set('Cache-Control', 'no-cache').type('html').send(
     INDEX.replace('<!--preview-->', () => `<meta property="og:title" content="${escapeAttr(title)}" />
@@ -31,13 +32,16 @@ app.get('/table/:code', (req, res) => {
   if (!t) return res.status(404).json({ error: 'not found' });
   res.json(t);
 });
-function tableInfo(code) {
-  const room = typeof code === 'string' && rooms.get(code.trim().toUpperCase());
-  if (!room) return null;
+function tableInfo(link) {
+  const { code, name } = parseLink(link);
+  const room = rooms.get(code);
+  if (!room) return isPermanentCode(code) ? { code, name: name || 'Card table', count: 0, playing: false, permanent: true } : null;
   const count = [...room.players.values()].filter((p) => p.connected && !p.bot).length;
-  return { host: room.players.get(room.hostId)?.name || 'a friend', count, playing: room.phase === 'playing' };
+  return { code, name: room.name, host: room.players.get(room.hostId)?.name || 'a friend', count, playing: room.phase === 'playing', permanent: !!room.name };
 }
 
+// Table pictures never change; everything else is checked for a newer version.
+app.use('/img', express.static(path.join(__dirname, 'public', 'img'), { maxAge: '30d' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 // ICE servers for voice/video. STUN finds a direct path, which works on the
@@ -211,15 +215,15 @@ const GAMES = {
       'The first to win <b>more than half of the rounds</b> wins the game: 7 of 13 with four players in teams. In singles, if nobody gets that far, most rounds wins.',
     ],
   },
-  spades: {
-    name: 'Spades',
-    short: 'Spades',
+  bolbachan: {
+    name: 'Bol Bachan',
+    short: 'Bol Bachan',
     goal: 'point',
     hukum: 'pick',
     bid: true,
     deals: [5, 6, 7, 6],
     rules: [
-      'The first deal is <b>5 cards</b> each, then 6, then 7, then 6, 5, 6, 7 and so on. The number of cards is also the number of rounds.',
+      'Say your number, then keep your word. The first deal is <b>5 cards</b> each, then 6, then 7, then 6, 5, 6, 7 and so on. The number of cards is also the number of rounds.',
       'Look at your cards. In turn, everyone says <b>how many rounds they will win</b>, from 0 up to the number of cards. The host says first in the first deal, then the next player in the next deal, and so on.',
       'All the numbers added together <b>can\'t equal the number of cards</b>. So the last player can\'t say the number that would make them equal.',
       'Whoever says the <b>highest number</b> picks <b>Hukum</b> (trump) from their cards and starts. If two say the same, the first one picks.',
@@ -299,14 +303,35 @@ function makeCode() {
   return code;
 }
 
+// ---------- Permanent tables ----------
+// Their link works for ever, even after this server restarts, without a database:
+// the code is worked out from a secret key that only the owner's browser keeps. So
+// whoever opens the link brings the table back, and the key proves who owns it. The
+// last two characters are a check, so a mistyped code isn't taken for an empty table.
+const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const hashChars = (text, n) => [...crypto.createHash('sha256').update(text).digest().subarray(0, n)].map((b) => CODE_CHARS[b % 32]).join('');
+function permanentCode(key) {
+  const id = hashChars(`table:${key}`, 8);
+  return id + hashChars(`check:${id}`, 2);
+}
+const isPermanentCode = (code) => /^[A-HJ-NP-Z2-9]{10}$/.test(code) && code.slice(8) === hashChars(`check:${code.slice(0, 8)}`, 2);
+const cleanTableName = (t) => (typeof t === 'string' ? [...t.replace(/[\p{C}\s]+/gu, ' ').trim()].slice(0, 24).join('').trim() : '');
+
+// Links read "Sids-Adda-K7QM2XWPA": a name for people, then the code.
+function parseLink(text) {
+  const parts = (typeof text === 'string' ? text : '').trim().slice(0, 120).split('-');
+  const code = parts.pop().toUpperCase();
+  return { code, name: cleanTableName(parts.join(' ')) };
+}
+
 function freshRound(n) {
   return { n, played: [], done: new Set() }; // played: [{ playerId, name, card }]
 }
 
-function createRoom() {
-  const code = makeCode();
+function createRoom(code = makeCode(), name = null) {
   const room = {
     code,
+    name, // permanent tables only
     hostId: null,
     players: new Map(), // playerId -> player
     order: [], // playerIds in seat order
@@ -604,7 +629,7 @@ function finishGame(room) {
   Object.assign(room, { teamTenCards, teamWins });
 }
 
-// ---------- Games of several deals (Spades) ----------
+// ---------- Games of several deals (Bol Bachan) ----------
 // Exactly the number said: 10 a round, or 5 for a correct 0. Otherwise 2 less for
 // every round away from it, except that 0 never loses points.
 function points(bid, wins) {
@@ -681,6 +706,7 @@ function publicState(room, viewerId) {
   const playing = room.phase === 'playing';
   return {
     code: room.code,
+    table: room.name ? { name: room.name, mine: !!me?.owner } : null, // permanent tables
     hostId: room.hostId,
     you: viewerId,
     phase: room.phase,
@@ -747,7 +773,7 @@ function armTurnTimer(room) {
   const key = room.turnKey;
   // half a second extra, so a card played at the last moment still arrives in time
   const left = room.turnSince + room.settings.timer * 1000 + 500 - Date.now();
-  room.turnTimer = setTimeout(() => {
+  room.turnTimer = setTimeout(safely('the turn timer', () => {
     if (rooms.get(room.code) !== room || room.phase !== 'playing' || room.turnKey !== key) return;
     const p = room.players.get(currentTurnId(room));
     if (!p) return;
@@ -761,7 +787,7 @@ function armTurnTimer(room) {
       nextTurn(room);
     }
     broadcast(room);
-  }, Math.max(0, left));
+  }), Math.max(0, left));
 }
 
 // ---------- Computer players ----------
@@ -880,12 +906,12 @@ function armBot(room) {
   room.botKey = key;
   if (!key) return;
   const pause = Math.max(0, room.turnSince - Date.now()) + 800 + crypto.randomInt(700);
-  room.botTimer = setTimeout(() => {
+  room.botTimer = setTimeout(safely('a computer player', () => {
     room.botKey = '';
     if (rooms.get(room.code) !== room || room.phase !== 'playing' || currentTurnId(room) !== p.id || !canAct(room, p)) return;
     botMove(room, p);
     broadcast(room);
-  }, pause);
+  }), pause);
 }
 
 function drawCard(room, player) {
@@ -943,15 +969,54 @@ function collectAll(room, packs = room.settings.decks) {
   room.turnIndex = firstSeatIndex(room);
 }
 
-// Clean up rooms nobody has been in for 30 minutes
+// Every minute: forget rooms nobody has been in for 30 minutes (a permanent table
+// comes back when someone opens its link), and clear the seats of people who left a
+// table long ago without saying so.
+const AWAY_MS = 30 * 60 * 1000;
 setInterval(() => {
   const now = Date.now();
   for (const [code, room] of rooms) {
-    if (room.emptySince && now - room.emptySince > 30 * 60 * 1000) rooms.delete(code);
+    if (room.emptySince && now - room.emptySince > AWAY_MS) {
+      clearTimeout(room.turnTimer);
+      clearTimeout(room.botTimer);
+      rooms.delete(code);
+    } else if (room.phase !== 'playing' && humanHere(room)) {
+      const gone = [...room.players.values()].filter((p) => !p.connected && now - (p.leftAt || 0) > AWAY_MS);
+      for (const p of gone) dropSeat(room, p);
+      if (gone.length) broadcast(room);
+    }
   }
-}, 60 * 1000);
+}, 60 * 1000).unref();
+
+// Take someone's seat away.
+function dropSeat(room, p) {
+  if (room.firstId === p.id) room.firstId = room.order.at(room.order.indexOf(p.id) - 1); // the seat after them is next
+  room.players.delete(p.id);
+  room.order = room.order.filter((id) => id !== p.id);
+  room.round.done.delete(p.id);
+  if (room.hostId === p.id) room.hostId = nextHost(room) || room.hostId;
+}
+
+// What the host chose. Only values that make sense are taken over.
+function applySettings(room, { game: id, teams, decks, cards, timer, theme } = {}) {
+  const set = room.settings;
+  const within = (v, lo, hi, old) => (Number.isInteger(v) ? Math.min(Math.max(v, lo), hi) : old);
+  if (typeof id === 'string' && Object.hasOwn(GAMES, id)) set.game = id;
+  if (typeof teams === 'boolean') set.teams = teams;
+  set.decks = within(decks, 1, 4, set.decks);
+  set.cards = within(cards, 0, 52, set.cards);
+  if (TURN_TIMERS.includes(timer)) set.timer = timer;
+  if (THEMES.includes(theme)) set.theme = theme;
+}
 
 // ---------- Sockets ----------
+const safely = (what, fn) => (...args) => {
+  try {
+    fn(...args);
+  } catch (e) {
+    console.error(`Problem with ${what}:`, e);
+  }
+};
 io.on('connection', (socket) => {
   let room = null;
   let player = null;
@@ -960,26 +1025,66 @@ io.on('connection', (socket) => {
   const fail = (msg) => socket.emit('error-msg', msg);
   const isHost = () => room && player && room.hostId === player.id;
 
-  socket.on('join', ({ code, name, playerId } = {}, ack) => {
-    name = String(name || '').trim().slice(0, 20);
-    if (!name) return ack?.({ error: 'Enter your name' });
+  // One bad message must never stop the server, and with it everyone's table. A
+  // window that lost its seat to a newer one is ignored.
+  const on = (event, fn) => socket.on(event, safely(event, (...args) => {
+    if (player && player.socketId !== socket.id && event !== 'join' && event !== 'disconnect') return;
+    fn(...args);
+  }));
 
-    if (code) {
-      room = rooms.get(String(code).trim().toUpperCase());
-      if (!room) return ack?.({ error: 'Room not found. Check the code.' });
+  // code: from a link, or nothing for a new table. For permanent tables, key is the
+  // owner's secret, and settings are what this browser saw last time, used when the
+  // table has to be set up again.
+  on('join', (msg, ack) => {
+    if (typeof ack !== 'function') return;
+    const { code, name: typed, playerId, key, tableName, settings } = msg && typeof msg === 'object' ? msg : {};
+    const name = String(typed || '').trim().slice(0, 20);
+    if (!name) return ack({ error: 'Enter your name' });
+    if (room && room.players.has(player?.id)) return ack({ error: 'You are already at a table' });
+
+    const owned = typeof key === 'string' && /^[0-9a-f]{32}$/.test(key) ? permanentCode(key) : null;
+    const link = parseLink(code || owned || '');
+    const owner = !!owned && owned === link.code;
+    let fresh = false;
+    room = null;
+    if (link.code) {
+      room = rooms.get(link.code) || null;
+      if (!room && isPermanentCode(link.code)) {
+        room = createRoom(link.code, cleanTableName(tableName) || link.name || 'Card table');
+        if (settings && typeof settings === 'object') applySettings(room, settings);
+        fresh = true;
+      }
+      if (!room) return ack({ error: 'Room not found. Check the code.' });
     } else {
       room = createRoom();
+      fresh = true;
     }
+    if (owner && cleanTableName(tableName)) room.name = cleanTableName(tableName);
 
-    const existing = playerId && room.players.get(playerId);
+    // Back again? Known by id, or between games by name: links opened inside a chat
+    // app don't share anything with the normal browser.
+    const byId = typeof playerId === 'string' ? room.players.get(playerId) : null;
+    const byName = room.phase === 'playing' ? null : [...room.players.values()].find((p) => !p.connected && !present(p) && p.name.toLowerCase() === name.toLowerCase());
+    const existing = byId || byName;
     if (existing && !existing.bot) {
       player = existing;
+      if (player.connected && player.socketId !== socket.id) {
+        // the same person in a second window: the newest one plays
+        io.to(player.socketId).emit('moved');
+        io.to(room.code).emit('rtc-leave', { socketId: player.socketId });
+        io.sockets.sockets.get(player.socketId)?.leave(room.code);
+        player.media = { mic: false, cam: false };
+      }
       player.name = name;
       player.socketId = socket.id;
       player.connected = true;
       addLog(room, `${name} reconnected`);
     } else {
-      if (room.order.length >= 12) return ack?.({ error: 'Room is full (12 players max)' });
+      if (room.order.length >= 12 && room.phase !== 'playing') {
+        const gone = [...room.players.values()].filter((p) => !present(p)).sort((a, b) => a.leftAt - b.leftAt)[0];
+        if (gone) dropSeat(room, gone);
+      }
+      if (room.order.length >= 12) return ack({ error: 'Room is full (12 players max)' });
       player = {
         id: crypto.randomUUID(),
         room,
@@ -997,18 +1102,31 @@ io.on('connection', (socket) => {
       addLog(room, `${name} joined`);
       io.to(room.code).emit('player-joined', { name });
     }
-    if (!room.hostId || !room.players.get(room.hostId)) room.hostId = player.id;
+    // At a permanent table the owner is host whenever they sit down. Until then it's
+    // whoever came first, so friends can play without them.
+    const host = room.players.get(room.hostId);
+    if (!host || (owner && (!player.owner || !host.connected))) room.hostId = player.id;
+    player.owner = owner;
     room.emptySince = null;
     recheck(room); // e.g. the turn was sitting with someone offline
 
     socket.join(room.code);
-    ack?.({ ok: true, code: room.code, playerId: player.id });
+    ack({ ok: true, code: room.code, playerId: player.id, name: room.name, fresh });
+    broadcast(room);
+  });
+
+  on('rename-table', ({ name } = {}) => {
+    if (!room?.name || !player?.owner) return fail('Only the owner can rename this table');
+    const next = cleanTableName(name);
+    if (!next || next === room.name) return;
+    room.name = next;
+    addLog(room, `${player.name} named this table “${next}”`);
     broadcast(room);
   });
 
   // ---- Host controls ----
   // One tap starts a game: collect every card, shuffle and deal.
-  socket.on('start-game', () => {
+  on('start-game', () => {
     if (!isHost()) return fail('Only the host can deal');
     if (room.phase === 'playing') return fail('A game is already running');
     const g = game(room);
@@ -1056,7 +1174,7 @@ io.on('connection', (socket) => {
   });
 
   // Stop the game early. Rounds already played count, so everyone sees the scoreboard.
-  socket.on('end-match', () => {
+  on('end-match', () => {
     if (!isHost()) return fail('Only the host can end the game');
     if (room.phase !== 'playing') return;
     addLog(room, `🏁 ${player.name} ended the game`);
@@ -1072,7 +1190,7 @@ io.on('connection', (socket) => {
   }
 
   // Between two deals: no more deals, show who won.
-  socket.on('finish-match', () => {
+  on('finish-match', () => {
     if (!isHost()) return fail('Only the host can finish the game');
     if (room.phase !== 'over' || !room.result?.more) return;
     finishMatch(room);
@@ -1105,14 +1223,14 @@ io.on('connection', (socket) => {
     room.round = freshRound(1);
   }
 
-  socket.on('choose-game', () => {
+  on('choose-game', () => {
     if (!isHost() || room.phase === 'playing') return;
     backToWaiting();
     broadcast(room);
   });
 
   // Crown one winner for the whole evening.
-  socket.on('end-evening', () => {
+  on('end-evening', () => {
     if (!isHost()) return fail('Only the host can end the evening');
     if (room.phase !== 'over') return;
     if (room.result.more) finishMatch(room);
@@ -1127,7 +1245,7 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
-  socket.on('new-evening', () => {
+  on('new-evening', () => {
     if (!isHost() || room.phase !== 'evening') return;
     for (const p of room.players.values()) p.tonight = 0;
     room.gameNo = 0;
@@ -1136,18 +1254,15 @@ io.on('connection', (socket) => {
   });
 
   // Packs and cards each, between games. cards: 0 = share out the whole deck.
-  socket.on('set-options', ({ decks, cards, timer } = {}) => {
+  on('set-options', ({ decks, cards, timer } = {}) => {
     if (!isHost()) return fail('Only the host can change this');
     if (room.phase === 'playing') return fail('End the game first to change this');
-    const clamp = (v, lo, hi, old) => (Number.isInteger(v) ? Math.min(Math.max(v, lo), hi) : old);
-    room.settings.decks = clamp(decks, 1, 4, room.settings.decks);
-    room.settings.cards = clamp(cards, 0, 52, room.settings.cards);
-    if (TURN_TIMERS.includes(timer)) room.settings.timer = timer;
+    applySettings(room, { decks, cards, timer });
     broadcast(room);
   });
 
   // Computer players join or leave between games.
-  socket.on('set-bots', ({ count } = {}) => {
+  on('set-bots', ({ count } = {}) => {
     if (!isHost()) return fail('Only the host can add computer players');
     if (room.phase === 'playing') return fail('End the game first to change this');
     if (!Number.isInteger(count) || count < 0 || count > MAX_BOTS) return;
@@ -1166,7 +1281,7 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
-  socket.on('set-game', ({ game: id } = {}) => {
+  on('set-game', ({ game: id } = {}) => {
     if (!isHost()) return fail('Only the host can choose the game');
     if (!Object.hasOwn(GAMES, id) || id === room.settings.game) return;
     if (room.phase === 'playing') return fail('End the game first to choose another one');
@@ -1181,7 +1296,7 @@ io.on('connection', (socket) => {
     if (!on) for (const p of room.players.values()) p.sittingOut = false;
     backToWaiting();
   }
-  socket.on('set-teams', ({ on } = {}) => {
+  on('set-teams', ({ on } = {}) => {
     if (!isHost()) return fail('Only the host can choose this');
     if (typeof on !== 'boolean' || on === room.settings.teams) return;
     if (room.phase === 'playing') return fail('End the game first to change this');
@@ -1191,28 +1306,28 @@ io.on('connection', (socket) => {
   });
 
   // Before the first round: say how many rounds you'll win, pick Hukum.
-  socket.on('say-rounds', ({ n } = {}) => {
+  on('say-rounds', ({ n } = {}) => {
     if (!room || !player || !myTurnOk() || room.step !== 'bid') return;
     if (!Number.isInteger(n) || n < 0 || n > room.count) return fail(`Say a number from 0 to ${room.count}`);
     if (n === blockedNumber(room, player)) return fail(`You can’t say ${n}: all the numbers together would be exactly ${room.count}`);
     sayRounds(room, player, n);
     broadcast(room);
   });
-  socket.on('pick-hukum', ({ suit } = {}) => {
+  on('pick-hukum', ({ suit } = {}) => {
     if (!room || !player || !myTurnOk() || room.step !== 'hukum') return;
     if (!player.hand.some((c) => c.suit === suit)) return fail('Pick a suit you are holding');
     pickHukum(room, player, suit);
     broadcast(room);
   });
 
-  socket.on('set-theme', ({ theme } = {}) => {
+  on('set-theme', ({ theme } = {}) => {
     if (!isHost()) return fail('Only the host can change the table');
     if (!THEMES.includes(theme)) return;
     room.settings.theme = theme;
     broadcast(room);
   });
 
-  socket.on('refill-deck', () => {
+  on('refill-deck', () => {
     if (!isHost()) return fail('Only the host can do that');
     if (game(room).all || game(room).deals) return fail('Played cards stay out in this game');
     if (!room.discard.length) return fail('No played cards to put back yet');
@@ -1224,7 +1339,7 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
-  socket.on('set-turn', ({ playerId }) => {
+  on('set-turn', ({ playerId }) => {
     if (!isHost()) return fail('Only the host can set the turn');
     if (room.phase !== 'playing') return;
     if (room.step !== 'play') return fail('Wait until Hukum is picked');
@@ -1237,7 +1352,7 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
-  socket.on('skip-turn', () => {
+  on('skip-turn', () => {
     if (!isHost()) return fail('Only the host can skip a turn');
     if (room.phase !== 'playing') return;
     const id = currentTurnId(room);
@@ -1253,7 +1368,7 @@ io.on('connection', (socket) => {
   });
 
   // Swap with the next (dir 1) or previous (dir -1) seat, going round the table.
-  socket.on('move-seat', ({ playerId, dir }) => {
+  on('move-seat', ({ playerId, dir }) => {
     if (!isHost()) return;
     if (room.phase === 'playing') return fail('Change seats between games');
     const len = room.order.length;
@@ -1264,7 +1379,7 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
-  socket.on('sit-out', ({ playerId }) => {
+  on('sit-out', ({ playerId }) => {
     if (!isHost()) return fail('Only the host can choose who sits out');
     const p = room.players.get(playerId);
     if (!p) return;
@@ -1274,7 +1389,7 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
-  socket.on('make-host', ({ playerId }) => {
+  on('make-host', ({ playerId }) => {
     if (!isHost() || !room.players.get(playerId) || room.players.get(playerId).bot) return;
     room.hostId = playerId;
     addLog(room, `${room.players.get(playerId).name} is now the host`);
@@ -1286,10 +1401,7 @@ io.on('connection', (socket) => {
     const turnId = currentTurnId(room);
     const oldIdx = room.turnIndex;
     if (!game(room).deals) room.deck.unshift(...p.hand); // cards go to the bottom of the deck
-    if (room.firstId === p.id) room.firstId = room.order.at(room.order.indexOf(p.id) - 1); // the seat after them is next
-    room.players.delete(p.id);
-    room.order = room.order.filter((id) => id !== p.id);
-    room.round.done.delete(p.id);
+    dropSeat(room, p);
     if (room.order.length === 0) return;
     const idx = room.order.indexOf(turnId);
     if (idx >= 0) {
@@ -1307,7 +1419,7 @@ io.on('connection', (socket) => {
     }
   }
 
-  socket.on('kick', ({ playerId }) => {
+  on('kick', ({ playerId }) => {
     if (!isHost() || playerId === player.id) return;
     const p = room.players.get(playerId);
     if (!p) return;
@@ -1331,7 +1443,7 @@ io.on('connection', (socket) => {
     return true;
   };
 
-  socket.on('draw', () => {
+  on('draw', () => {
     if (!room || !player) return;
     if (!myTurnOk()) return;
     if (room.step !== 'play') return fail('Hukum has to be picked first');
@@ -1344,7 +1456,7 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
-  socket.on('play', ({ cardIds }) => {
+  on('play', ({ cardIds }) => {
     if (!room || !player) return;
     if (!myTurnOk()) return;
     if (room.step !== 'play') return fail('Hukum has to be picked first');
@@ -1359,10 +1471,11 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
-  socket.on('give', ({ cardIds, to }) => {
+  on('give', ({ cardIds, to }) => {
     if (!room || !player || room.phase !== 'playing') return;
     const target = room.players.get(to);
     if (!target || target.id === player.id) return;
+    if (game(room).deals) return fail('Cards can’t be given away in this game');
     if (room.step !== 'play') return fail('Hukum has to be picked first');
     if (target.waiting || target.sittingOut) return fail(`${target.name} isn't in this game`);
     const ids = Array.isArray(cardIds) ? cardIds : [cardIds];
@@ -1381,7 +1494,7 @@ io.on('connection', (socket) => {
   });
 
   // Quick reactions: at most 4 in any 8 seconds each.
-  socket.on('react', ({ key } = {}) => {
+  on('react', ({ key } = {}) => {
     if (!room || !player || !room.players.has(player.id) || !REACTIONS.includes(key)) return;
     const now = Date.now();
     reactions = reactions.filter((t) => now - t < 8000);
@@ -1390,7 +1503,7 @@ io.on('connection', (socket) => {
     io.to(room.code).emit('reaction', { playerId: player.id, key });
   });
 
-  socket.on('rename', ({ name } = {}) => {
+  on('rename', ({ name } = {}) => {
     if (!room || !player) return;
     const next = String(name || '').trim().slice(0, 20);
     if (!next || next === player.name) return;
@@ -1399,21 +1512,21 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
-  socket.on('reveal', ({ on }) => {
+  on('reveal', ({ on }) => {
     if (!room || !player) return;
     player.revealed = !!on;
     addLog(room, `${player.name} ${on ? 'revealed' : 'hid'} their hand`);
     broadcast(room);
   });
 
-  socket.on('media', ({ mic, cam }) => {
+  on('media', ({ mic, cam }) => {
     if (!room || !player) return;
     player.media = { mic: !!mic, cam: !!cam };
     broadcast(room);
   });
 
   // ---- WebRTC signalling (voice / video) ----
-  socket.on('rtc-hello', () => {
+  on('rtc-hello', () => {
     if (!room) return;
     const others = [...room.players.values()]
       .filter((p) => p.connected && p.socketId && p.socketId !== socket.id)
@@ -1421,14 +1534,14 @@ io.on('connection', (socket) => {
     socket.emit('rtc-peers', { peers: others });
   });
 
-  socket.on('rtc-signal', ({ to, data }) => {
+  on('rtc-signal', ({ to, data }) => {
     if (!room) return;
     const target = [...room.players.values()].find((p) => p.socketId === to);
     if (!target) return;
     io.to(to).emit('rtc-signal', { from: socket.id, data });
   });
 
-  socket.on('leave', () => {
+  on('leave', () => {
     if (!room || !player) return;
     if (!room.players.has(player.id)) { // already removed by the host
       room = null;
@@ -1441,13 +1554,19 @@ io.on('connection', (socket) => {
     addLog(room, `${player.name} left`);
     const people = room.order.filter((id) => !room.players.get(id).bot);
     if (room.hostId === player.id) room.hostId = nextHost(room) || people[0] || null;
-    if (!people.length) rooms.delete(room.code); // only computer players left
-    else broadcast(room);
+    if (!people.length) {
+      clearTimeout(room.turnTimer);
+      clearTimeout(room.botTimer);
+      rooms.delete(room.code); // only computer players left
+    } else {
+      if (!humanHere(room)) room.emptySince = Date.now();
+      broadcast(room);
+    }
     room = null;
     player = null;
   });
 
-  socket.on('disconnect', () => {
+  on('disconnect', () => {
     if (!room || !player || player.socketId !== socket.id) return;
     player.connected = false;
     player.leftAt = Date.now();

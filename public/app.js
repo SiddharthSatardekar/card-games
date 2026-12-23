@@ -18,7 +18,7 @@ function toast(msg, kind = 'error') {
   t.textContent = msg;
   t.className = kind;
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => t.classList.add('hidden'), 3000);
+  toast.timer = setTimeout(() => t.classList.add('hidden'), Math.max(3000, msg.length * 65)); // longer messages stay longer
 }
 
 function escapeHtml(s) {
@@ -104,21 +104,51 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ---------- Sitting down ----------
+// Links read "?room=Sids-Adda-K7QM2XWPA": the table's name, then its code.
 const params = new URLSearchParams(location.search);
-const invited = (params.get('room') || '').trim().toUpperCase();
+const codeOf = (link) => link.split('-').pop().toUpperCase();
+const invited = (params.get('room') || '').trim();
 $('nameInput').value = sessionStorage.getItem('ct-name') || localStorage.getItem('ct-name') || '';
+
+// Permanent tables this browser knows: [{ code, name, key, playerId, settings }], the
+// latest first. key: only for tables created here; it proves who the owner is.
+const Tables = {
+  all() {
+    try {
+      const list = JSON.parse(localStorage.getItem('ct-tables'));
+      return Array.isArray(list) ? list.filter((t) => t?.code) : [];
+    } catch {
+      return [];
+    }
+  },
+  get: (code) => Tables.all().find((t) => t.code === code),
+  save(code, change) {
+    const old = Tables.get(code);
+    const rest = Tables.all().filter((t) => t.code !== code);
+    const list = [{ ...old, code, ...change }, ...rest];
+    // keep every table of my own, and the last 12 others
+    let others = 0;
+    localStorage.setItem('ct-tables', JSON.stringify(list.filter((t) => t.key || ++others <= 12)));
+  },
+  remove: (code) => localStorage.setItem('ct-tables', JSON.stringify(Tables.all().filter((t) => t.code !== code))),
+};
+const tableLink = (name, code) => `${[...(name || '')].filter((ch) => /[\p{L}\p{M}\p{N}\s]/u.test(ch)).join('').trim().replace(/\s+/g, '-')}-${code}`.replace(/^-/, '');
+const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+
+const friendsThere = (t) => (t.count ? `${plural(t.count, 'friend')} ${t.playing ? 'playing' : 'there'} now` : 'Nobody there yet');
+const lookUp = (link) => fetch(`/table/${encodeURIComponent(link)}`).then((r) => (r.ok ? r.json() : null));
 
 function showInvite() {
   $('lobbyTitle').textContent = 'What should we call you?';
   $('lobbySub').textContent = 'Finding the table…';
   $('sitBtn').textContent = 'Sit down';
   $('lobbyNote').classList.remove('hidden');
-  $('codeRow').classList.add('hidden');
-  fetch(`/table/${encodeURIComponent(invited)}`)
-    .then((r) => (r.ok ? r.json() : null))
+  for (const id of ['codeRow', 'myTables', 'keepRow']) $(id).classList.add('hidden');
+  lookUp(invited)
     .then((t) => {
+      if (joined || !$('codeRow').classList.contains('hidden')) return;
       if (!t) return showHome('That table has closed. Ask your friend for a new link, or start your own.');
-      $('lobbySub').textContent = `${t.host}’s card table · ${plural(t.count, 'friend')} ${t.playing ? 'playing' : 'there'}`;
+      $('lobbySub').textContent = t.permanent ? `${t.name} · ${friendsThere(t).toLowerCase()}` : `${t.host}’s card table · ${plural(t.count, 'friend')} ${t.playing ? 'playing' : 'there'}`;
     })
     .catch(() => {});
 }
@@ -128,65 +158,163 @@ function showHome(error = '') {
   $('game').classList.add('hidden');
   $('lobbyTitle').innerHTML = '<span class="red">♥</span> Card Table';
   $('lobbySub').textContent = 'Play cards with friends, with voice and video.';
-  $('sitBtn').textContent = 'Start a new table';
+  $('sitBtn').textContent = 'Start a quick table';
+  $('sitBtn').classList.add('gold');
+  $('keepBtn').classList.remove('gold');
+  $('keepBtn').textContent = 'Create a permanent table';
+  $('keepBox').classList.add('hidden');
   $('lobbyNote').classList.add('hidden');
-  $('codeRow').classList.remove('hidden');
+  for (const id of ['codeRow', 'keepRow']) $(id).classList.remove('hidden');
   $('lobbyError').textContent = error;
+  showMyTables();
 }
 
-function join(code) {
+// My permanent tables: one tap and I'm sitting down.
+function showMyTables() {
+  const list = Tables.all();
+  $('myTables').classList.toggle('hidden', !list.length);
+  $('myTables').innerHTML = list.length ? `<h2>Your tables</h2>${list.map((t) => `<div class="mytable"><button type="button" data-sit="${escapeHtml(t.code)}"><b>${escapeHtml(t.name)}</b><small>${t.key ? 'Yours' : 'Friend’s table'}</small></button><button type="button" class="link" data-forget="${escapeHtml(t.code)}" aria-label="Take ${escapeHtml(t.name)} off this list">✕</button></div>`).join('')}` : '';
+  for (const t of list) {
+    lookUp(t.code).then((x) => {
+      const small = $('myTables').querySelector(`[data-sit="${CSS.escape(t.code)}"] small`);
+      if (x && small) {
+        small.textContent = `${t.key ? 'Yours · ' : ''}${friendsThere(x)}`;
+        small.classList.toggle('live', x.count > 0);
+      }
+    }).catch(() => {});
+  }
+}
+$('myTables').onclick = async (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.sit) return join(b.dataset.sit);
+  const t = Tables.get(b.dataset.forget);
+  const yes = await ask(t.key ? `Take “${t.name}” off this list? Its link keeps working, but you won’t be its owner any more.` : `Take “${t.name}” off this list? Its link keeps working.`, 'Take off');
+  if (!yes) return;
+  Tables.remove(t.code);
+  showMyTables();
+};
+
+// One place for sitting down: from a link, a code, my list, or a new table (no link).
+let sitting = false;
+function join(link, { key, tableName } = {}) {
   const name = $('nameInput').value.trim();
   if (!name) {
     $('lobbyError').textContent = 'Please type your name first.';
     $('nameInput').focus();
     return;
   }
+  if (sitting || joined) return;
+  sitting = true;
   $('lobbyError').textContent = '';
   localStorage.setItem('ct-name', name);
   sessionStorage.setItem('ct-name', name);
-  const playerId = code ? sessionStorage.getItem(`ct-player-${code}`) : null;
-  socket.emit('join', { code, name, playerId }, (res) => {
+  const mine = link ? Tables.get(codeOf(link)) : null;
+  sit({ link, name, key: key || mine?.key, tableName: tableName || mine?.name }, (res) => {
+    sitting = false;
     if (res.error) {
       if (/not found/i.test(res.error)) showHome('No table with that code. Check it, or start your own.');
       else $('lobbyError').textContent = res.error;
       return;
     }
-    sessionStorage.setItem(`ct-player-${res.code}`, res.playerId);
-    joined = { code: res.code, name };
-    history.replaceState(null, '', `?room=${res.code}`);
     $('lobby').classList.add('hidden');
     $('game').classList.remove('hidden');
     render();
     rtc.start();
+    if (key) toast('Your table is ready. Tap Invite and share the link once: it always works.', 'info');
   });
+}
+function sit({ link, name, key, tableName }, done) {
+  const code = link ? codeOf(link) : null;
+  const known = code ? Tables.get(code) : null;
+  const playerId = code ? sessionStorage.getItem(`ct-player-${code}`) || known?.playerId : null;
+  socket.emit('join', { code: link, name, playerId, key, tableName, settings: known?.settings }, (res) => {
+    if (res.ok) {
+      sessionStorage.setItem(`ct-player-${res.code}`, res.playerId);
+      if (res.name) Tables.save(res.code, { name: res.name, playerId: res.playerId, ...(key ? { key } : {}) });
+      joined = { code: res.code, name };
+      history.replaceState(null, '', `?room=${encodeURIComponent(tableLink(res.name, res.code))}`);
+    }
+    done(res);
+  });
+}
+// The host's choices and the table's name, kept for the next time it is set up.
+function rememberTable() {
+  if (!joined || !state.table) return;
+  const { game, teams, decks, cards, timer, theme } = state.settings;
+  const now = JSON.stringify([state.table.name, game, teams, decks, cards, timer, theme]);
+  if (joined.saved === now) return;
+  joined.saved = now;
+  Tables.save(state.code, { name: state.table.name, settings: { game, teams, decks, cards, timer, theme } });
+  history.replaceState(null, '', `?room=${encodeURIComponent(tableLink(state.table.name, state.code))}`);
 }
 
 $('lobbyForm').onsubmit = (e) => {
   e.preventDefault();
-  const typed = $('codeInput').value.trim().toUpperCase();
-  join(new URLSearchParams(location.search).get('room')?.toUpperCase() || typed || null);
+  if (document.activeElement === $('tableName')) return $('keepBtn').click();
+  const link = new URLSearchParams(location.search).get('room');
+  if (!link && $('codeInput').value.trim()) return $('joinBtn').click();
+  join(link);
 };
 $('joinBtn').onclick = () => {
-  const code = $('codeInput').value.trim().toUpperCase();
-  if (!code) return ($('lobbyError').textContent = 'Type the table code your friend shared.');
+  // a whole link may be pasted here too
+  const typed = $('codeInput').value.trim();
+  const link = /[?&]room=([^&#\s]+)/.exec(typed)?.[1];
+  let code = typed;
+  try {
+    if (link) code = decodeURIComponent(link);
+  } catch { /* a broken link: try it as it is */ }
+  if (!code) return ($('lobbyError').textContent = 'Paste the link or type the code your friend shared.');
   join(code);
+};
+$('keepBtn').onclick = () => {
+  const box = $('keepBox');
+  if (box.classList.contains('hidden')) {
+    box.classList.remove('hidden');
+    $('keepBtn').textContent = 'Create it';
+    $('keepBtn').classList.add('gold');
+    $('sitBtn').classList.remove('gold');
+    const me = $('nameInput').value.trim();
+    if (!$('tableName').value && me) $('tableName').value = `${me}’s Adda`.slice(0, 24);
+    $('tableName').focus();
+    $('tableName').select();
+    return;
+  }
+  const tableName = $('tableName').value.trim();
+  if (!tableName) {
+    $('lobbyError').textContent = 'Give your table a name first.';
+    return $('tableName').focus();
+  }
+  join(null, { key: newKey(), tableName });
 };
 
 // Rejoin automatically if the connection drops and comes back
 socket.on('connect', () => {
   if (!joined) return;
   rtc.reset();
-  socket.emit('join', { code: joined.code, name: joined.name, playerId: sessionStorage.getItem(`ct-player-${joined.code}`) }, (res) => {
+  const { code, name } = joined;
+  const wasPlaying = state && state.phase !== 'waiting';
+  const mine = Tables.get(code);
+  sit({ link: code, name, key: mine?.key, tableName: mine?.name }, (res) => {
     if (res.error) {
       joined = null;
       state = null;
       rtc.stopAll();
       return showHome('That table has closed. Start a new one and share the link again.');
     }
-    sessionStorage.setItem(`ct-player-${res.code}`, res.playerId);
+    if (res.fresh && wasPlaying) toast('The server restarted, so that game is gone. Everyone’s back in a moment: deal again.', 'info');
     rtc.hello();
     rtc.announceMedia();
   });
+});
+
+// The same person opened this table in another window.
+socket.on('moved', async () => {
+  joined = null;
+  rtc.stopAll();
+  const here = await ask('You opened this table in another window, so this one has stopped. To sit down as a second player, use a private window or another browser.', 'Play here instead', 'Close');
+  if (here) location.reload();
+  else location.href = location.pathname;
 });
 
 socket.on('error-msg', (m) => {
@@ -211,7 +339,7 @@ let handRows = 1; // tallest hand this game; keeps the table from resizing
 let pending = null; // my card, shown on the table before the server confirms it
 let turnStart = 0;
 let nudged = false;
-let sayN = 1; // the number I'm about to say in Spades
+let sayN = 1; // the number I'm about to say in Bol Bachan
 const settingUp = () => state.phase === 'playing' && state.step !== 'play'; // before Hukum is picked
 
 socket.on('state', (s) => {
@@ -219,6 +347,7 @@ socket.on('state', (s) => {
   state = s;
   turnStart = performance.now() - s.turnAge;
   if (joined) joined.name = playerById(s.you)?.name || joined.name;
+  rememberTable();
   if (pending && (s.phase !== 'playing' || !s.hand.some((c) => c.id === pending.card.id))) pending = null;
   if (selected && !s.hand.some((c) => c.id === selected)) selected = null;
   if (giveTo && (!playerById(giveTo) || s.phase !== 'playing' || !s.hand.length)) giveTo = null;
@@ -331,8 +460,10 @@ function showResult() {
 function render(animate = false) {
   if (!state || !joined) return;
   $('game').dataset.theme = state.settings.theme;
-  $('roomCode').textContent = state.code;
-  document.title = state.turnId === state.you ? '● Your turn · Card Table' : 'Card Table';
+  $('game').classList.toggle('wait', state.phase === 'waiting');
+  $('roomCode').textContent = state.table?.name || state.code;
+  $('roomCode').classList.toggle('named', !!state.table);
+  document.title = `${state.turnId === state.you ? '● Your turn · ' : ''}${state.table?.name || 'Card Table'}`;
   renderSeats();
   renderStrip();
   renderHand();
@@ -340,6 +471,7 @@ function render(animate = false) {
   renderSpots(animate);
   renderDeck();
   renderCenter();
+  fitCenter();
   renderBoard();
   tick();
 }
@@ -360,9 +492,14 @@ function layout() {
   const list = others();
   const m = list.length;
   const tall = W < 640 && innerHeight > innerWidth * 0.9;
+  const short = innerHeight < 500;
+  // On phones, whenever the middle is full of buttons, friends sit in a line at the top.
+  const lineUp = (tall || short) && !hold && (state.phase === 'waiting' || settingUp());
   $('game').classList.toggle('tall', tall);
-  $('game').classList.toggle('short', innerHeight < 500);
+  $('game').classList.toggle('short', short);
+  $('game').classList.toggle('lineup', lineUp);
   const clamp = (lo, v, hi) => Math.max(lo, Math.min(hi, v));
+  if (lineUp) return layoutLine(W, H, list, tall, clamp);
   let b = tall ? clamp(42, Math.min(W * 0.165, H * 0.15), 72) : clamp(40, H * 0.19, 88);
   if (m > 5) b = Math.max(36, b * (tall ? (m > 8 ? 0.62 : 0.76) : m > 8 ? 0.7 : 0.85));
   const lab = m > 7 || b < 46 ? 28 : 40; // name + card count under the picture
@@ -374,13 +511,15 @@ function layout() {
   if (tall) th = Math.min(th, tw * 1.35);
   else {
     th = Math.min(th, 470);
-    tw = Math.min(tw, th * 2.5);
+    tw = Math.min(tw, th * (short ? 3.4 : 2.5));
   }
   const cx = W / 2;
   const cy = top + (H - top - 8) / 2;
   const ph = clamp(46, th * (tall ? 0.21 : 0.25) * (m > 6 ? (tall ? 0.62 : 0.8) : 1), 104);
   const pw = ph / 1.45;
+  const labelW = b + (tall || lab === 28 ? 24 : 44);
   stage.style.setProperty('--b', `${b}px`);
+  stage.style.setProperty('--lab', `${labelW}px`);
   stage.style.setProperty('--pw', `${pw}px`);
   Object.assign($('table').style, { left: `${cx - tw / 2}px`, top: `${cy - th / 2}px`, width: `${tw}px`, height: `${th}px` });
 
@@ -401,7 +540,7 @@ function layout() {
     const want = m === 1 ? len[steps] / 2 : (len[steps] * i) / (m - 1);
     const k = m === 1 ? steps / 2 : Math.max(0, len.findIndex((v) => v >= want - 0.001));
     let [x, y] = at(-half + (2 * half * k) / steps);
-    x = clamp(b / 2 + (tall ? 12 : 24), x, W - b / 2 - (tall ? 12 : 24));
+    x = clamp(labelW / 2 + 2, x, W - labelW / 2 - 2);
     y = clamp(b / 2 + 4, y, H - b / 2 - lab - 4);
     const node = seatNodes.get(p.id);
     node.style.left = `${x}px`;
@@ -427,7 +566,51 @@ function layout() {
   const topCard = m ? Math.min(...list.map((p) => spots.get(p.id).y)) + ph / 2 : cy - th / 2;
   const midY = settingUp() && !hold ? cy + th * (tall ? 0.16 : 0.1) : state.phase === 'playing' ? clamp(cy - th * 0.12, (topCard + mine.y - ph / 2) / 2, cy + th * 0.12) : cy + (tall ? th * 0.1 : innerHeight < 500 ? th * 0.14 : lab * 0.4);
   Object.assign($('center').style, { left: `${beside ? cx - tw * 0.21 : cx}px`, top: `${beside ? cy + th * 0.08 : midY}px`, width: `${tw * (beside ? 0.29 : innerHeight < 500 ? 1 : tall ? (m > 6 && state.phase === 'playing' ? 0.46 : 0.8) : 0.66)}px` });
-  geo = { spots, cx, cy };
+  geo = { spots, cx, cy, room: 0 };
+}
+
+function layoutLine(W, H, list, tall, clamp) {
+  const stage = $('stage');
+  const m = list.length;
+  const rows = tall && m > 5 ? 2 : 1;
+  const perRow = Math.max(1, Math.ceil(m / rows));
+  const cell = Math.min(W / perRow, tall ? 96 : 104);
+  const b = clamp(32, cell - 16, tall ? clamp(38, H * 0.13, 68) / (rows > 1 ? 1.15 : 1) : clamp(34, H * 0.24, 56));
+  const lab = !tall || cell < 72 ? 28 : 40;
+  const pitch = b + lab + 6;
+  const seatsH = m ? rows * pitch + 6 : 0;
+  const slack = Math.max(0, H - seatsH - 430) * 0.4; // a long phone: not everything at the very top
+  stage.classList.toggle('tiny', lab === 28);
+  stage.style.setProperty('--b', `${b}px`);
+  stage.style.setProperty('--lab', `${cell - 4}px`);
+  const cx = W / 2;
+  const spots = new Map([[state.you, { x: cx, y: H - 40, r: 0 }]]);
+  list.forEach((p, i) => {
+    const row = Math.floor(i / perRow);
+    const inRow = row === rows - 1 ? m - perRow * row : perRow;
+    const x = cx + ((i % perRow) - (inRow - 1) / 2) * cell;
+    const y = slack + 8 + row * pitch + b / 2;
+    const node = seatNodes.get(p.id);
+    node.style.left = `${x}px`;
+    node.style.top = `${y}px`;
+    node.classList.toggle('flip', x > W * 0.7);
+    spots.set(p.id, { x, y, r: 0 });
+  });
+  const top = slack + seatsH;
+  const room = Math.min(H - top - 4, 480);
+  const edge = top - (m ? lab + b * 0.4 : 0); // friends sit at the far edge of the table
+  Object.assign($('table').style, { left: '6px', top: `${edge}px`, width: `${W - 12}px`, height: `${top + room - edge}px` });
+  Object.assign($('center').style, { left: `${cx}px`, top: `${top + room / 2}px`, width: `${Math.min(W - 16, tall ? 380 : 660)}px` });
+  geo = { spots, cx, cy: top + room / 2, room };
+}
+// On a small phone the rows that are also under "change" make room for the rest.
+function fitCenter() {
+  const c = $('center');
+  c.classList.remove('slim', 'slimmer');
+  c.style.removeProperty('--fit');
+  if (!geo?.room) return;
+  for (const less of ['slim', 'slimmer']) if (c.offsetHeight > geo.room) c.classList.add(less);
+  if (c.offsetHeight > geo.room) c.style.setProperty('--fit', Math.max(0.7, geo.room / c.offsetHeight));
 }
 
 // Seats are keyed page elements so video keeps playing between updates.
@@ -681,7 +864,7 @@ function nextSay(by) {
   return n >= 0 && n <= state.count ? n : null;
 }
 
-// Before the first round of Rang and Spades.
+// Before the first round of Rang and Bol Bachan.
 function setupHtml(tp) {
   const bidding = state.step === 'bid';
   if (state.turnId !== state.you) {
@@ -703,10 +886,10 @@ function setupHtml(tp) {
 
 const TIMERS = [0, 30, 60, 90, 120];
 const timerText = (t = state.settings.timer) => (t ? `${t} sec` : 'off');
-const timerRow = () => `<div class="timerow"><span>Turn timer</span>${TIMERS.map((t) => `<button data-act="timer" data-v="${t}" aria-pressed="${t === state.settings.timer}" aria-label="${t ? `${t} seconds` : 'No limit'}">${t || 'Off'}</button>`).join('')}</div>`;
+const timerRow = () => `<div class="timerow clock"><span>Turn timer</span>${TIMERS.map((t) => `<button data-act="timer" data-v="${t}" aria-pressed="${t === state.settings.timer}" aria-label="${t ? `${t} seconds` : 'No limit'}">${t || 'Off'}</button>`).join('')}</div>`;
 const botRow = () => {
   const now = state.players.filter((p) => p.bot).length;
-  return `<div class="timerow"><span>Computer players</span>${[0, 1, 2, 3].map((n) => `<button data-act="bots" data-v="${n}" aria-pressed="${n === now}">${n}</button>`).join('')}</div>`;
+  return `<div class="timerow helpers"><span>Computer players</span>${[0, 1, 2, 3].map((n) => `<button data-act="bots" data-v="${n}" aria-pressed="${n === now}">${n}</button>`).join('')}</div>`;
 };
 const modeRow = () => `<div class="timerow"><span>Play as</span>${[[false, 'Singles'], [true, 'Teams']].map(([on, t]) => `<button data-act="mode" data-v="${on ? 1 : ''}" aria-pressed="${on === state.game.teams}">${t}</button>`).join('')}</div>`;
 function waitingHtml() {
@@ -870,7 +1053,8 @@ function renderHand() {
   const me0 = playerById(state.you);
   handRows = Math.max(handRows, rows, settingUp() && me0 && !me0.waiting && !me0.sittingOut ? rowsFor(state.count) : 1); // room for the cards still to come
   const rowGap = ch * 0.46;
-  hand.style.height = `${lift + ch + (handRows - 1) * rowGap + (tall ? 0 : 12)}px`; // the fan's ends dip a little
+  const none = !n && state.phase === 'waiting' && (tall || innerHeight < 500); // more room for the buttons
+  hand.style.height = none ? 0 : `${lift + ch + (handRows - 1) * rowGap + (tall ? 0 : 12)}px`; // the fan's ends dip a little
 
   const myTurn = state.turnId === state.you && !hold && !pending;
   $('stage').classList.toggle('myturn', myTurn && n > 0 && !settingUp());
@@ -1038,7 +1222,7 @@ $('hand').addEventListener('pointermove', (e) => {
     g.drag = true;
     g.el.classList.add('drag');
     // Measure once at the start: asking the page again on every move is what makes dragging lag.
-    g.seats = others().filter((p) => p.connected && !p.waiting && !p.sittingOut).map((p) => {
+    g.seats = others().filter((p) => !state.game.deals && p.connected && !p.waiting && !p.sittingOut).map((p) => {
       const b = seatNodes.get(p.id).querySelector('.bubble').getBoundingClientRect();
       return { id: p.id, x: b.left + b.width / 2, y: b.top + b.height / 2, r: b.width / 2 + 6 };
     });
@@ -1168,7 +1352,7 @@ function openPlayerMenu(id, node) {
   if (facts) html += `<p>${facts}</p>`;
   if (link === 'failed') html += '<p>⚠ Voice and video can’t connect. Playing still works.</p>';
   if (p.revealed?.length) html += `<div class="mini">${p.revealed.map(cardHtml).join('')}</div>`;
-  if (inGame && !settingUp() && state.hand.length && p.connected) html += item('give', `Give ${name} a card`, 'or drag a card onto them', '', d);
+  if (inGame && !state.game.deals && !settingUp() && state.hand.length && p.connected) html += item('give', `Give ${name} a card`, 'or drag a card onto them', '', d);
   if (amHost()) {
     let host = '';
     if (state.turnId === id) host += item('skip', 'Skip this turn');
@@ -1194,6 +1378,7 @@ $('menuBtn').onclick = () => {
   html += item('log', 'What happened so far');
   html += item('mics', 'Change microphone');
   html += item('rename', 'Change my name');
+  if (state.table?.mine) html += item('rename-table', 'Rename this table', 'Links you already shared keep working');
   if (amHost()) {
     html += '<h3 class="host">Host</h3>';
     html += item('themes', 'Table look', { green: 'Green felt', blue: 'Blue felt', wood: 'Wooden table' }[state.settings.theme]);
@@ -1210,9 +1395,10 @@ function openRules() {
     <ul><li><b>Singles or teams:</b> the host picks before dealing. In teams, every other seat plays together, so with four players your partner sits opposite you. Teams need an even number of players.</li>
     <li><b>Tap</b> a card to select it, and tap it <b>again</b> to play it. Or just <b>swipe</b> it up to the table.</li>
     <li>Tap the deck to draw when it glows. Your hand sorts itself.</li>
-    <li>Tap your own picture to send a reaction. Tap a friend’s picture to give them a card.</li>
+    <li>Tap your own picture to send a reaction. ${state.game.deals ? '' : 'Tap a friend’s picture to give them a card.'}</li>
     <li>Short of players? The host can add up to three computer players 🤖 before dealing.</li>
     <li>The game ends by itself when the cards run out, and games won add up through the evening.</li>
+    ${state.table ? '<li><b>This table is permanent:</b> its link always works. Open it any time and sit down.</li>' : ''}
     <li><b>Host 👑:</b> to hand over, tap a player’s picture and pick <b>Make host</b>. If the host leaves, or is gone for 30 seconds, the next player becomes host.</li></ul>`);
 }
 
@@ -1309,6 +1495,17 @@ const ACTIONS = {
     socket.emit('rename', { name });
     closeSheet();
   },
+  'rename-table': () => {
+    openSheet('Rename this table', `<input id="newTable" maxlength="24" aria-label="Table name" value="${escapeHtml(state.table.name)}"><button class="gold" data-act="save-table">Save</button>`);
+    $('newTable').select();
+    $('newTable').onkeydown = (e) => e.key === 'Enter' && ACTIONS['save-table']();
+  },
+  'save-table': () => {
+    const name = $('newTable').value.trim();
+    if (!name) return;
+    socket.emit('rename-table', { name });
+    closeSheet();
+  },
   themes: openThemes,
   theme: (d) => {
     socket.emit('set-theme', { theme: d.v });
@@ -1326,10 +1523,10 @@ document.addEventListener('click', (e) => {
 });
 
 $('inviteBtn').onclick = async () => {
-  const link = `${location.origin}${location.pathname}?room=${state.code}`;
+  const link = `${location.origin}${location.pathname}?room=${encodeURIComponent(tableLink(state.table?.name, state.code))}`;
   if (navigator.share && matchMedia('(pointer: coarse)').matches) {
     try {
-      await navigator.share({ title: 'Card Table', text: 'Cards tonight? Join my table:', url: link });
+      await navigator.share({ title: state.table?.name || 'Card Table', text: state.table ? `Our card table, ${state.table.name}. Keep this link, it always works:` : 'Cards tonight? Join my table:', url: link });
       return;
     } catch (e) {
       if (e.name === 'AbortError') return;
@@ -1337,7 +1534,7 @@ $('inviteBtn').onclick = async () => {
   }
   try {
     await navigator.clipboard.writeText(link);
-    toast('Invite link copied. Send it to your friends!', 'info');
+    toast(state.table ? 'Link copied. Share it once: it always works.' : 'Invite link copied. Send it to your friends!', 'info');
   } catch {
     openSheet('Invite link', `<input readonly value="${escapeHtml(link)}" aria-label="Invite link">`).firstElementChild.select();
   }
@@ -1345,7 +1542,10 @@ $('inviteBtn').onclick = async () => {
 
 function leave() {
   socket.emit('leave');
-  if (joined) sessionStorage.removeItem(`ct-player-${joined.code}`);
+  if (joined) {
+    sessionStorage.removeItem(`ct-player-${joined.code}`);
+    if (Tables.get(joined.code)) Tables.save(joined.code, { playerId: null });
+  }
   joined = null;
   rtc.stopAll();
   location.href = location.pathname;
@@ -1954,4 +2154,4 @@ function confettiBurst(n = 60) {
 if (invited) {
   showInvite();
   if ($('nameInput').value) join(invited);
-}
+} else showHome();

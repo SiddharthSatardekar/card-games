@@ -14,18 +14,19 @@ Play cards online with friends, with voice and video chat.
 ## What it does
 
 - **Sitting down:** Start a table and share the invite link. Friends type a name once and sit down; the link's preview in a chat says whose table it is and how many are there.
+- **Permanent tables:** "Create a permanent table" gives a table with a name and a link that works for ever. Share it once; anyone who has it opens it and sits straight down, and the home page lists your tables for one-tap joining. The owner is host whenever they sit down (ownership is a key kept in the owner's browser) and can rename the table. There is no database: after a restart the first person to open the link brings the table back, with the last settings their browser saw. Scores of a running game don't survive a restart.
 - **The table:** A real card table with everyone seated round it. Each played card lies in front of the person who played it, a green edge marks the one currently winning, and a ring round a picture shows whose turn it is.
-- **Playing a card:** Tap (or click) once to select and again to play, or swipe it up to the table. Drag it onto a friend to give it to them. Your hand sorts itself, and cards you can't play now are dimmed.
+- **Playing a card:** Tap (or click) once to select and again to play, or swipe it up to the table. Drag it onto a friend to give it to them (not in Bol Bachan). Your hand sorts itself, and cards you can't play now are dimmed.
 - **Winning a round:** The winning card glows, the cards sweep to the winner and the next round starts by itself. Finished rounds are listed under the table; tap one to see its cards.
 - **Game types** (the host picks one before dealing, and **Singles** or **Teams** for any of them; in teams every other seat plays together):
   - **Default:** follow the opening suit (draw if you can't); highest card of the opening suit wins. Most rounds wins.
   - **Mendi Coat:** every card is dealt. The first card played off-suit sets **Hukum** (trump) for the rest of the game. Whoever captures the most 10s wins.
   - **Rang:** one player sees 5 cards and picks Hukum, then the rest are dealt. The first to win more than half of the rounds wins.
-  - **Spades:** deals of 5, 6, 7, 6, 5… cards, one round per card. In turn everyone says how many rounds they'll win; the numbers may not add up to the number of cards, so the last player can't say the one that would. The host says first, then the next player in each new deal. The highest number picks Hukum. Exactly your number scores 10 a round (5 for a correct 0); otherwise you lose 2 for each round you're away from it, except that after saying 0 you get 1 for each round won. Points add up until the host finishes the game.
+  - **Bol Bachan** (say your number, keep your word)**:** deals of 5, 6, 7, 6, 5… cards, one round per card. In turn everyone says how many rounds they'll win; the numbers may not add up to the number of cards, so the last player can't say the one that would. The host says first, then the next player in each new deal. The highest number picks Hukum. Exactly your number scores 10 a round (5 for a correct 0); otherwise you lose 2 for each round you're away from it, except that after saying 0 you get 1 for each round won. Points add up until the host finishes the game.
 
   New games are added in `GAMES` at the top of `server.js`.
 - **The evening's score:** A game ends by itself when the cards run out. Games won add up until the host ends the evening, which crowns a winner and makes a picture to share.
-- **Menus:** Tap a player's picture to give them a card. The host also finds Make host, Skip this turn, Sit out and Remove there. Tap your own picture to send a reaction. Everything else is behind the ⋯ button: sounds, rules, what happened so far, microphone, your name, and for the host the table's look (green felt, blue felt or wood) and End game.
+- **Menus:** Tap a player's picture to give them a card (not in Bol Bachan). The host also finds Make host, Skip this turn, Sit out and Remove there. Tap your own picture to send a reaction. Everything else is behind the ⋯ button: sounds, rules, what happened so far, microphone, your name, and for the host the table's look (green felt, blue felt or wood) and End game.
 - **Computer players:** The host can add 1, 2 or 3 before dealing. They play every game by themselves, seeing only their own cards.
 - **Turn timer:** Off by default. Before dealing, the host can choose 30, 60, 90 or 120 seconds for each turn. When time runs out, that player's lowest allowed card is played for them.
 - **Slow or missing players:** The host can skip whoever's turn it is with the Skip button on the table. If the host leaves, or is gone for 30 seconds, the next player becomes host.
@@ -57,7 +58,7 @@ The site is served over HTTPS, which browsers require before they allow mic and 
 
 Notes:
 - Render's free tier sleeps after about 15 minutes with no visitors. The first visit after that takes about 30 seconds to wake it up.
-- Game rooms are kept in memory, so a redeploy or restart clears all tables.
+- Game rooms are kept in memory, so a redeploy or restart ends running games. Permanent tables come back when someone opens their link.
 - Any host that runs Node.js and supports WebSockets also works (Railway, Fly.io, a VPS).
 
 ## If some players can't hear or see each other

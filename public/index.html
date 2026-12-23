@@ -20,13 +20,22 @@
       <p id="lobbySub" class="sub">Play cards with friends, with voice and video.</p>
       <label for="nameInput">Your name</label>
       <input id="nameInput" maxlength="20" placeholder="e.g. Sid" autocomplete="nickname" />
-      <button id="sitBtn" class="gold big" type="submit">Start a new table</button>
+      <div id="myTables" class="hidden"></div>
+      <button id="sitBtn" class="gold big" type="submit">Start a quick table</button>
       <p id="lobbyNote" class="note hidden">Microphone and camera start off</p>
       <p id="lobbyError" class="error" role="alert"></p>
+      <div id="keepRow">
+        <div id="keepBox" class="hidden">
+          <label for="tableName">Name of your table</label>
+          <input id="tableName" maxlength="24" placeholder="e.g. Sid’s Adda" autocomplete="off" />
+        </div>
+        <button id="keepBtn" type="button">Create a permanent table</button>
+        <p class="note">One link for ever: share it once, and friends can use it every time.</p>
+      </div>
       <div id="codeRow">
-        <label for="codeInput">Have a table code?</label>
+        <label for="codeInput">Have a link or table code?</label>
         <div class="row">
-          <input id="codeInput" maxlength="5" placeholder="ABCDE" autocomplete="off" autocapitalize="characters" />
+          <input id="codeInput" maxlength="300" placeholder="Paste it here" autocomplete="off" autocapitalize="off" spellcheck="false" />
           <button id="joinBtn" type="button">Join</button>
         </div>
       </div>
