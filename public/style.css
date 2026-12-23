@@ -334,3 +334,9 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .short.wait #bottom { position: absolute; left: env(safe-area-inset-left); bottom: env(safe-area-inset-bottom); }
 .short.lineup .say ~ .waitline, .short.lineup .pill ~ .waitline { width: 100%; }
 .short.lineup .say button { min-height: 40px; }
+/* Small and sideways phones: whose turn it is, on the near edge of the table */
+.low #center { flex-direction: row; justify-content: center; gap: 6px; }
+.low #center .pill { font-size: 12px; padding: 4px 12px; max-width: none; white-space: nowrap; }
+.low #center .pillbtn { min-height: 32px; padding: 3px 10px; font-size: 12px; white-space: nowrap; }
+.short #hukum { font-size: 10px; padding: 3px 7px; min-width: 0; }
+.short #hukum span { font-size: 18px; }

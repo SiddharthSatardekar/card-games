@@ -498,6 +498,7 @@ function layout() {
   $('game').classList.toggle('tall', tall);
   $('game').classList.toggle('short', short);
   $('game').classList.toggle('lineup', lineUp);
+  $('game').classList.remove('low');
   const clamp = (lo, v, hi) => Math.max(lo, Math.min(hi, v));
   if (lineUp) return layoutLine(W, H, list, tall, clamp);
   let b = tall ? clamp(42, Math.min(W * 0.165, H * 0.15), 72) : clamp(40, H * 0.19, 88);
@@ -559,13 +560,14 @@ function layout() {
   spots.set(state.you, mine);
   Object.assign($('mySpot').style, { left: `${mine.x}px`, top: `${mine.y}px` });
   const off = Math.max(pw * 1.75, tw * (tall ? 0.25 : 0.15));
-  // a phone held sideways has no room above my card, so the message goes to its left
-  const beside = innerHeight < 500 && ((state.phase === 'playing' && !settingUp()) || hold);
-  Object.assign($('deck').style, { left: `${beside ? cx + off : cx - off}px`, top: `${mine.y - 14}px` });
+  // a small phone, or one held sideways, has no room above my card: the message goes on the table's near edge
+  const low = (short || (tall && H < 340)) && !hukumShow && ((state.phase === 'playing' && !settingUp()) || !!hold);
+  $('game').classList.toggle('low', low);
+  Object.assign($('deck').style, { left: `${cx - off}px`, top: `${mine.y - 14}px` });
   Object.assign($('hukum').style, { left: `${cx + off}px`, top: `${mine.y}px` });
   const topCard = m ? Math.min(...list.map((p) => spots.get(p.id).y)) + ph / 2 : cy - th / 2;
-  const midY = settingUp() && !hold ? cy + th * (tall ? 0.16 : 0.1) : state.phase === 'playing' ? clamp(cy - th * 0.12, (topCard + mine.y - ph / 2) / 2, cy + th * 0.12) : cy + (tall ? th * 0.1 : innerHeight < 500 ? th * 0.14 : lab * 0.4);
-  Object.assign($('center').style, { left: `${beside ? cx - tw * 0.21 : cx}px`, top: `${beside ? cy + th * 0.08 : midY}px`, width: `${tw * (beside ? 0.29 : innerHeight < 500 ? 1 : tall ? (m > 6 && state.phase === 'playing' ? 0.46 : 0.8) : 0.66)}px` });
+  const midY = settingUp() && !hold ? cy + th * (tall ? 0.16 : 0.1) : state.phase === 'playing' ? clamp(cy - th * 0.12, (topCard + mine.y - ph / 2) / 2, cy + th * 0.12) : cy + (tall ? th * 0.1 : short ? th * 0.14 : lab * 0.4);
+  Object.assign($('center').style, { left: `${cx}px`, top: `${low ? cy + th / 2 - 4 : midY}px`, width: `${tw * (low ? 0.9 : short ? 1 : tall ? (m > 6 && state.phase === 'playing' ? 0.46 : 0.8) : 0.66)}px` });
   geo = { spots, cx, cy, room: 0 };
 }
 
