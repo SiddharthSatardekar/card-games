@@ -15,7 +15,7 @@ Play cards online with friends, with voice and video chat.
 
 - **Sitting down:** Start a table and share the invite link. Friends type a name once and sit down; the link's preview in a chat says whose table it is and how many are there.
 - **The table:** A real card table with everyone seated round it. Each played card lies in front of the person who played it, a green edge marks the one currently winning, and a ring round a picture shows whose turn it is.
-- **Playing a card:** Tap (or click) once to select. Double-tap it, or drag it onto the table, to play. Drag it onto a friend to give it to them. Your hand sorts itself, and cards you can't play now are dimmed.
+- **Playing a card:** Tap (or click) once to select and again to play, or swipe it up to the table. Drag it onto a friend to give it to them. Your hand sorts itself, and cards you can't play now are dimmed.
 - **Winning a round:** The winning card glows, the cards sweep to the winner and the next round starts by itself. Finished rounds are listed under the table; tap one to see its cards.
 - **Game types** (the host picks one before dealing):
   - **Default:** follow the opening suit (draw if you can't); highest card of the opening suit wins.
@@ -26,7 +26,8 @@ Play cards online with friends, with voice and video chat.
   New games are added in `GAMES` at the top of `server.js`.
 - **The evening's score:** A game ends by itself when the cards run out. Games won add up until the host ends the evening, which crowns a winner and makes a picture to share.
 - **Menus:** Tap a player's picture to give them a card. The host also finds Make host, Skip this turn, Sit out and Remove there. Tap your own picture to send a reaction. Everything else is behind the ⋯ button: sounds, rules, what happened so far, microphone, your name, and for the host the table's look (green felt, blue felt or wood) and End game.
-- **Slow or missing players:** After 30 seconds that player gets a nudge, and after a minute the host can skip the turn. If the host leaves, or is gone for 30 seconds, the next player becomes host.
+- **Turn timer:** Off by default. Before dealing, the host can choose 30, 60, 90 or 120 seconds for each turn. When time runs out, that player's lowest allowed card is played for them.
+- **Slow or missing players:** Without a timer, the host can skip a turn after a minute. If the host leaves, or is gone for 30 seconds, the next player becomes host.
 - **Voice and video (optional):** Your picture turns into your video. A popup explains how to unblock the camera or mic if the browser blocked it.
 - **Refresh-safe:** If you reload the page or your connection drops, you rejoin with the same cards. Anyone who arrives mid-game is dealt in on the next one.
 

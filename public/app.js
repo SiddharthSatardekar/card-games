@@ -189,6 +189,7 @@ socket.on('connect', () => {
 });
 
 socket.on('error-msg', (m) => {
+  if (pending) cancelPending();
   settleCards();
   toast(m);
 });
@@ -206,6 +207,7 @@ let hukumShow = null; // the big "Hukum is…" reveal
 let freshHand = new Set(); // cards that just arrived in my hand
 let flyFrom = new Map(); // card id -> where it starts its flight to the table
 let handRows = 1; // tallest hand this game; keeps the table from resizing
+let pending = null; // my card, shown on the table before the server confirms it
 let turnStart = 0;
 let nudged = false;
 
@@ -214,6 +216,7 @@ socket.on('state', (s) => {
   state = s;
   turnStart = performance.now() - s.turnAge;
   if (joined) joined.name = playerById(s.you)?.name || joined.name;
+  if (pending && (s.phase !== 'playing' || !s.hand.some((c) => c.id === pending.card.id))) pending = null;
   if (selected && !s.hand.some((c) => c.id === selected)) selected = null;
   if (giveTo && (!playerById(giveTo) || s.phase !== 'playing' || !s.hand.length)) giveTo = null;
   settleCards();
@@ -245,6 +248,11 @@ socket.on('hukum-set', ({ suit, by }) => {
   }, 2300);
 });
 
+socket.on('time-up', ({ playerId, name }) => {
+  if (pending && playerId === state?.you) cancelPending();
+  toast(playerId === state?.you ? 'Time’s up: your lowest card was played' : `${name} ran out of time`, 'info');
+});
+
 socket.on('reaction', ({ playerId, key }) => {
   const node = seatNodes.get(playerId);
   if (!node || !REACTIONS[key]) return;
@@ -260,16 +268,17 @@ socket.on('reaction', ({ playerId, key }) => {
 // then the cards sweep to the winner and the next round begins by itself.
 socket.on('round-result', (r) => {
   endHold(true);
+  pending = null;
   hold = { ...r, step: 'land', timers: [] };
   const at = (ms, fn) => hold.timers.push(setTimeout(fn, ms));
   render(true);
-  at(600, () => {
+  at(320, () => {
     hold.step = 'win';
     Sfx.play('win');
     render();
   });
-  at(2200, sweep);
-  at(2900, () => endHold());
+  at(1500, sweep);
+  at(1880, () => endHold());
 });
 
 function sweep() {
@@ -286,13 +295,13 @@ function sweep() {
     const dx = to.left + to.width / 2 - (b.left + b.width / 2);
     const dy = to.top + to.height / 2 - (b.top + b.height / 2);
     el.animate([{ transform: getComputedStyle(el).transform }, { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(.3)`, opacity: 0.25 }],
-      { duration: 480, delay: i * 40, easing: 'cubic-bezier(.5,0,.8,.6)', fill: 'forwards' });
+      { duration: 260, delay: Math.min(i * 15, 90), easing: 'ease-in', fill: 'forwards' });
   });
   hold.timers.push(setTimeout(() => {
     if (!hold) return;
     hold.step = 'done';
     render();
-  }, 520));
+  }, 350));
 }
 
 function endHold(quiet) {
@@ -447,7 +456,8 @@ function renderSeats() {
       const run = node.querySelector('.run');
       run.style.animation = 'none';
       void run.getBoundingClientRect();
-      run.style.animation = `ring 30s linear ${-(performance.now() - turnStart) / 1000}s both`;
+      const secs = state.settings.timer; // a few steps a second: smooth enough, and light on phones
+      run.style.animation = secs ? `ring ${secs}s steps(${secs * 4}) ${-(performance.now() - turnStart) / 1000}s both` : 'none';
     }
     cls('turn', isTurn);
     cls('offline', !p.connected);
@@ -495,37 +505,37 @@ function renderSeats() {
   }
 }
 
-function seatText(p, slowFor) {
+function seatText(p) {
   if (!p.connected) return p.cardCount ? `Back soon? ${plural(p.cardCount, 'card')} kept` : state.phase === 'playing' ? 'Reconnecting…' : 'Away';
   if (state.phase !== 'playing') return p.sittingOut ? 'sitting out' : '';
   if (p.sittingOut) return 'sitting out';
   if (p.waiting) return 'next game';
-  if (slowFor) return `${Math.floor(slowFor / 60)}:${String(slowFor % 60).padStart(2, '0')}`;
   if (p.id === state.you) return '';
   return `${plural(p.cardCount, 'card')}${p.revealed ? ' 👁' : ''}`;
 }
 
-// Once a second: the turn clock. 30 seconds: a nudge for that player only.
-// One minute: the host gets a button to skip.
+// Once a second: the turn clock, if the host set one. The last ten seconds count
+// down under the picture, and the player whose turn it is gets a nudge.
 function tick() {
   if (!state || !joined) return;
-  const age = Math.floor((performance.now() - turnStart) / 1000);
+  const age = Math.max(0, Math.floor((performance.now() - turnStart) / 1000));
+  const left = state.settings.timer ? Math.max(0, state.settings.timer - age) : Infinity;
   for (const p of state.players) {
     const node = seatNodes.get(p.id);
     if (!node) continue;
-    const slow = state.turnId === p.id && !hold && age >= 30;
+    const slow = state.turnId === p.id && !hold && left <= 10;
     node.classList.toggle('slow', slow);
     const ct = node.querySelector('.ct');
-    const text = seatText(p, slow ? age : 0);
+    const text = slow && p.connected ? `${left} sec` : seatText(p);
     if (ct.textContent !== text) ct.textContent = text;
   }
-  if (state.turnId === state.you && age >= 30 && !nudged && !hold) {
+  if (state.turnId === state.you && left <= 10 && !nudged && !hold && !pending) {
     nudged = true;
     navigator.vibrate?.([200, 100, 200]);
     Sfx.play('turn');
     renderCenter();
   }
-  const canSkip = amHost() && state.turnId && state.turnId !== state.you && age >= 60 && !hold;
+  const canSkip = amHost() && !state.settings.timer && state.turnId && state.turnId !== state.you && age >= 60 && !hold;
   if (canSkip !== !!document.querySelector('#center [data-act=skip]')) renderCenter();
 }
 setInterval(tick, 1000);
@@ -538,7 +548,7 @@ function clearSpots() {
 }
 function renderSpots(animate) {
   if (!geo) return;
-  const played = hold ? hold.played : state.phase === 'playing' ? state.round.played : [];
+  const played = hold ? hold.played : state.phase === 'playing' ? [...state.round.played, ...(pending ? [pending] : [])] : [];
   const keep = new Set(played.map((x) => x.card.id));
   for (const [id, el] of spotNodes) {
     if (keep.has(id)) continue;
@@ -579,7 +589,7 @@ function renderSpots(animate) {
         el.animate([
           { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) rotate(-14deg) scale(${x.playerId === state.you ? 1.1 : 0.5})` },
           { transform: `translate(-50%, -50%) rotate(${pos.r}deg)` },
-        ], { duration: 420, easing: 'cubic-bezier(.2,.8,.3,1.1)' });
+        ], { duration: x.playerId === state.you ? 170 : 260, easing: 'cubic-bezier(.2,.8,.3,1)' });
       }
       flyFrom.delete(x.card.id);
     }
@@ -632,6 +642,7 @@ function renderCenter() {
   const me = playerById(state.you);
   const tp = playerById(state.turnId);
   if (!tp) return setHTML(c, '');
+  if (pending) return setHTML(c, '');
   if (state.turnId === state.you) {
     const suit = state.round.leadSuit;
     const has = suit && state.hand.some((x) => x.suit === suit);
@@ -644,22 +655,24 @@ function renderCenter() {
     else text = state.canDraw ? `No ${SUIT_SYMBOL[suit]} · draw, or play any card` : `No ${SUIT_SYMBOL[suit]} · play any card`;
     return setHTML(c, `<div class="pill mine wrap${nudged ? ' nudge' : ''}">${nudged ? `Your turn, ${escapeHtml(me.name)}!` : text}</div>`);
   }
-  const skip = amHost() && performance.now() - turnStart >= 60000
+  const skip = amHost() && !state.settings.timer && performance.now() - turnStart >= 60000
     ? `<button class="gold" data-act="skip">Skip ${escapeHtml(tp.name)}’s turn</button>` : '';
   const text = !tp.connected ? `Waiting for ${tp.name} to come back…` : me.waiting ? `${tp.name}’s turn · you’re in the next game` : `${tp.name}’s turn`;
   return setHTML(c, `<div class="pill wrap">${escapeHtml(text)}</div>${skip}`);
 }
 
+const TIMERS = [0, 30, 60, 90, 120];
+const timerText = (t = state.settings.timer) => (t ? `${t} sec` : 'off');
 function waitingHtml() {
   const n = readyPlayers().length;
   if (!amHost()) {
-    return `<div class="pill">${escapeHtml(state.game.name)}</div><p class="waitline">Waiting for ${escapeHtml(hostName())} to deal…</p>`;
+    return `<div class="pill">${escapeHtml(state.game.name)}</div><p class="waitline">Waiting for ${escapeHtml(hostName())} to deal…${state.settings.timer ? ` · turn timer ${timerText()}` : ''}</p>`;
   }
   const chips = state.games.map((g) => `<button data-act="game" data-id="${g.id}" aria-pressed="${g.id === state.game.id}">${escapeHtml(g.short)}</button>`).join('');
   const odd = state.game.teams && n % 2;
   const line = n < 2 ? 'Tap Invite and send the link to your friends'
     : odd ? `${plural(n, 'player')}: ${escapeHtml(state.game.short)} needs an even number. Tap a player to let them sit out.`
-    : `${plural(n, 'player')} · ${plural(state.settings.decks, 'pack')} · ${plural(cardsEach(), 'card')} each · <button class="link" data-act="options">change</button>`;
+    : `${plural(n, 'player')} · ${plural(state.settings.decks, 'pack')} · ${plural(cardsEach(), 'card')} each · turn timer ${timerText()} · <button class="link" data-act="options">change</button>`;
   return `<div class="chips">${chips}</div><button class="gold big" data-act="deal" ${n < 2 || odd ? 'disabled' : ''}>Deal cards</button><p class="waitline">${line}</p>`;
 }
 
@@ -748,7 +761,7 @@ function openRound(n) {
 }
 
 // ---------- My hand ----------
-const sortedHand = () => [...state.hand].sort((a, b) => SUIT_ORDER.indexOf(a.suit) - SUIT_ORDER.indexOf(b.suit) || RANK_ORDER.indexOf(a.rank) - RANK_ORDER.indexOf(b.rank));
+const sortedHand = () => state.hand.filter((c) => c.id !== pending?.card.id && !hold?.played.some((x) => x.card.id === c.id)).sort((a, b) => SUIT_ORDER.indexOf(a.suit) - SUIT_ORDER.indexOf(b.suit) || RANK_ORDER.indexOf(a.rank) - RANK_ORDER.indexOf(b.rank));
 
 function cardBlocked(c) {
   const suit = state.round.leadSuit;
@@ -792,7 +805,7 @@ function renderHand() {
   const rowGap = ch * 0.46;
   hand.style.height = `${lift + ch + (handRows - 1) * rowGap + (tall ? 0 : 12)}px`; // the fan's ends dip a little
 
-  const myTurn = state.turnId === state.you && !hold;
+  const myTurn = state.turnId === state.you && !hold && !pending;
   $('stage').classList.toggle('myturn', myTurn && n > 0);
   const someBlocked = myTurn && cards.some(cardBlocked);
   const perRow = Math.ceil(n / rows);
@@ -819,6 +832,7 @@ function renderHand() {
     const isSel = selected === c.id;
     const y = lift + (handRows - rows) * rowGap + row * rowGap + (fan ? Math.abs(mid * fan) * 0.7 : 0) - (isSel ? lift : ok ? lift * 0.6 : 0);
     el.style.setProperty('--w', `${cw}px`);
+    el._base = { x, y };
     el.style.setProperty('--x', `${x}px`);
     el.style.setProperty('--y', `${y}px`);
     el.style.setProperty('--r', `${mid * fan}deg`);
@@ -853,8 +867,8 @@ function renderHand() {
 }
 
 // ---------- Choosing and playing a card ----------
-// One tap (or click) only lifts a card. A double tap, a double click or a drag
-// up to the table plays it.
+// The first tap (or click) lifts a card, the second plays it. Dragging or
+// flicking it up to the table plays it too.
 const DOUBLE_MS = 380;
 let gesture = null;
 let lastTap = null;
@@ -876,12 +890,18 @@ function settleCards() {
   if (gesture?.drag) return;
   for (const el of handNodes.values()) {
     el.classList.remove('drag');
-    el.style.setProperty('--dx', '0px');
-    el.style.setProperty('--dy', '0px');
+    el.style.transform = '';
   }
 }
 
+// The server said no (or never answered): the card comes back to the hand.
+function cancelPending() {
+  pending = null;
+  render();
+}
+
 function play(id) {
+  if (pending) return settleCards();
   const el = handNodes.get(id);
   const card = state.hand.find((c) => c.id === id);
   if (!el || !card) return settleCards();
@@ -899,8 +919,13 @@ function play(id) {
   if (hold) endHold(true);
   flyFrom.set(id, el.getBoundingClientRect());
   selected = null;
+  // Show it on the table straight away instead of waiting for the server.
+  const mine = { playerId: state.you, name: '', card };
+  pending = mine;
   socket.emit('play', { cardIds: [id] });
-  setTimeout(settleCards, 1500);
+  render(true);
+  setTimeout(() => pending === mine && cancelPending(), 6000);
+  return undefined;
 }
 
 async function give(id, to) {
@@ -920,19 +945,6 @@ function cancelGive() {
   render();
 }
 
-function seatUnder(x, y) {
-  for (const p of others()) {
-    if (!p.connected || p.waiting || p.sittingOut) continue;
-    const r = seatNodes.get(p.id)?.querySelector('.bubble').getBoundingClientRect();
-    if (r && Math.hypot(x - (r.left + r.width / 2), y - (r.top + r.height / 2)) < r.width / 2) return p.id;
-  }
-  return null;
-}
-function overTable(x, y) {
-  const r = $('stage').getBoundingClientRect();
-  return y < r.bottom && y > r.top && x > r.left && x < r.right;
-}
-
 $('hand').addEventListener('pointerdown', (e) => {
   if (e.button || gesture || !state) return;
   const now = performance.now();
@@ -943,30 +955,52 @@ $('hand').addEventListener('pointerdown', (e) => {
   if (double) el = handNodes.get(lastTap.id) || el;
   lastTap = null;
   if (!el) return;
-  gesture = { id: el.dataset.id, el, x: e.clientX, y: e.clientY, pointer: e.pointerId, double, drag: false, over: null };
+  gesture = { id: el.dataset.id, el, x: e.clientX, y: e.clientY, pointer: e.pointerId, again: double || selected === el.dataset.id, drag: false, over: null, trail: [] };
   $('hand').setPointerCapture(e.pointerId);
 });
 $('hand').addEventListener('pointermove', (e) => {
   const g = gesture;
   if (!g || e.pointerId !== g.pointer) return;
-  const dx = e.clientX - g.x;
-  const dy = e.clientY - g.y;
+  g.px = e.clientX;
+  g.py = e.clientY;
+  g.trail.push({ t: e.timeStamp, y: e.clientY });
+  if (g.trail.length > 6) g.trail.shift();
   if (!g.drag) {
-    if (Math.hypot(dx, dy) < 9 || state.phase !== 'playing') return;
+    if (Math.hypot(g.px - g.x, g.py - g.y) < 7 || state.phase !== 'playing') return;
     g.drag = true;
     g.el.classList.add('drag');
+    // Measure once at the start: asking the page again on every move is what makes dragging lag.
+    g.seats = others().filter((p) => p.connected && !p.waiting && !p.sittingOut).map((p) => {
+      const b = seatNodes.get(p.id).querySelector('.bubble').getBoundingClientRect();
+      return { id: p.id, x: b.left + b.width / 2, y: b.top + b.height / 2, r: b.width / 2 + 6 };
+    });
+    g.top = $('hand').getBoundingClientRect().top;
     Sfx.play('select');
   }
-  g.el.style.setProperty('--dx', `${dx}px`);
-  g.el.style.setProperty('--dy', `${dy}px`);
-  const over = seatUnder(e.clientX, e.clientY);
+  g.frame ||= requestAnimationFrame(() => {
+    g.frame = 0;
+    if (gesture === g) moveDrag(g);
+  });
+});
+function moveDrag(g) {
+  const { x, y } = g.el._base;
+  g.el.style.transform = `translate3d(${x + g.px - g.x}px, ${y + g.py - g.y}px, 0) rotate(3deg) scale(1.06)`;
+  const over = seatUnder(g);
   if (over !== g.over) {
     seatNodes.get(g.over)?.classList.remove('target');
     seatNodes.get(over)?.classList.add('target');
     g.over = over;
   }
-  $('stage').classList.toggle('dropping', !over && overTable(e.clientX, e.clientY));
-});
+  const drop = !over && g.py < g.top;
+  if (drop !== g.drop) $('stage').classList.toggle('dropping', (g.drop = drop));
+}
+const seatUnder = (g) => g.seats.find((s) => Math.hypot(g.px - s.x, g.py - s.y) < s.r)?.id ?? null;
+// A quick flick upwards counts, even if the finger leaves the glass early.
+function flickedUp(g) {
+  const a = g.trail[0];
+  const b = g.trail.at(-1);
+  return b && b.t > a.t && g.y - g.py > 30 && (a.y - b.y) / (b.t - a.t) > 0.5;
+}
 function endGesture(e, cancelled) {
   const g = gesture;
   if (!g || e.pointerId !== g.pointer) return;
@@ -975,14 +1009,16 @@ function endGesture(e, cancelled) {
   seatNodes.get(g.over)?.classList.remove('target');
   if (cancelled) return settleCards();
   if (g.drag) {
-    const to = seatUnder(e.clientX, e.clientY);
+    g.px = e.clientX;
+    g.py = e.clientY;
+    const to = seatUnder(g);
     if (to) give(g.id, to);
-    else if (overTable(e.clientX, e.clientY)) play(g.id);
+    else if (g.py < g.top || flickedUp(g)) play(g.id);
     else settleCards();
     return;
   }
   if (giveTo) return void give(g.id, giveTo);
-  if (g.double) return play(g.id);
+  if (g.again) return play(g.id);
   lastTap = { id: g.id, t: performance.now(), x: e.clientX, y: e.clientY };
   select(g.id);
 }
@@ -1100,7 +1136,7 @@ $('menuBtn').onclick = () => {
 function openRules() {
   openSheet(`How to play · ${state.game.name}`, `<ol>${state.game.rules.map((x) => `<li>${x}</li>`).join('')}</ol>
     <h3>At the table</h3>
-    <ul><li><b>Tap</b> a card to select it. <b>Double-tap</b> it, or <b>drag</b> it up to the table, to play it.</li>
+    <ul><li><b>Tap</b> a card to select it, and tap it <b>again</b> to play it. Or just <b>swipe</b> it up to the table.</li>
     <li>Tap the deck to draw when it glows. Your hand sorts itself.</li>
     <li>Tap your own picture to send a reaction. Tap a friend’s picture to give them a card.</li>
     <li>The game ends by itself when the cards run out, and games won add up through the evening.</li>
@@ -1114,9 +1150,11 @@ function openOptions() {
       <div class="opt"><span>Packs of cards</span><div class="step"><button data-act="packs" data-by="-1" aria-label="Fewer packs">−</button><output>${state.settings.decks}</output><button data-act="packs" data-by="1" aria-label="More packs">+</button></div></div>
       ${teams ? '<p class="note">This game always deals every card.</p>' : `<div class="opt"><span>Cards each</span><div class="step"><button data-act="cards" data-by="-1" aria-label="Fewer cards">−</button><output>${state.settings.cards ? cardsEach() : 'All'}</output><button data-act="cards" data-by="1" aria-label="More cards">+</button></div></div>
       <button data-act="cards-all" aria-pressed="${!state.settings.cards}">${state.settings.cards ? 'Deal the whole deck' : 'Deal 7 each instead'}</button>`}
+      <div class="timer"><span>Time for each turn</span><div class="chips">${TIMERS.map((t) => `<button data-act="timer" data-v="${t}" aria-pressed="${t === state.settings.timer}">${t || 'Off'}</button>`).join('')}</div>
+      <p class="note">${state.settings.timer ? `After ${state.settings.timer} seconds the player’s lowest card is played for them.` : 'No limit: everyone takes the time they need.'}</p></div>
       <p class="note">${plural(readyPlayers().length, 'player')} · ${plural(cardsEach(), 'card')} each</p><button class="gold" data-act="close-sheet">Done</button>`;
   };
-  openSheet('Packs and cards', '');
+  openSheet('Game options', '');
   draw();
   socket.on('state', draw);
   onSheetClose = () => socket.off('state', draw);
@@ -1136,6 +1174,7 @@ const ACTIONS = {
   options: openOptions,
   packs: (d) => setOptions({ decks: state.settings.decks + Number(d.by) }),
   cards: (d) => setOptions({ cards: Math.max(1, cardsEach() + Number(d.by)) }),
+  timer: (d) => setOptions({ timer: Number(d.v) }),
   'cards-all': () => setOptions({ cards: state.settings.cards ? 0 : 7 }),
   'close-sheet': closeSheet,
   choose: () => socket.emit('choose-game'),

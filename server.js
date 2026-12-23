@@ -273,6 +273,7 @@ function cardAllowed(room, p, card) {
   return !p.hand.some((c) => c.suit === suit);
 }
 
+const TURN_TIMERS = [0, 30, 60, 90, 120]; // seconds; 0 = no limit
 const THEMES = ['green', 'blue', 'wood'];
 const REACTIONS = ['laugh', 'clap', 'shock', 'fire', 'cry', 'hurry', 'nice', 'ohno'];
 
@@ -307,7 +308,7 @@ function createRoom() {
     evening: null, // final standings once the host ends the evening
     turnKey: '', // whose turn it is; the turn clock restarts when this changes
     turnSince: Date.now(),
-    settings: { decks: 1, game: 'default', cards: 7, theme: 'green' }, // cards: 0 = deal them all
+    settings: { decks: 1, game: 'default', cards: 7, theme: 'green', timer: 0 }, // cards: 0 = deal them all; timer: seconds per turn, 0 = off
     turnIndex: 0,
     log: [],
     emptySince: null,
@@ -551,12 +552,56 @@ function publicState(room, viewerId) {
   };
 }
 
+// The host can set a time limit for each turn. When it runs out, the lowest card
+// that may be played is played for that player, so nobody ends up with extra cards.
+const ROUND_PAUSE_MS = 1800;
+function armTurnTimer(room) {
+  clearTimeout(room.turnTimer);
+  if (room.phase !== 'playing' || !room.settings.timer) return;
+  const key = room.turnKey;
+  // half a second extra, so a card played at the last moment still arrives in time
+  const left = room.turnSince + room.settings.timer * 1000 + 500 - Date.now();
+  room.turnTimer = setTimeout(() => {
+    if (rooms.get(room.code) !== room || room.phase !== 'playing' || room.turnKey !== key) return;
+    const p = room.players.get(currentTurnId(room));
+    if (!p) return;
+    const card = p.hand.filter((c) => cardAllowed(room, p, c)).sort((a, b) => RANK_VALUE[a.rank] - RANK_VALUE[b.rank])[0];
+    addLog(room, `⏱ ${p.name} ran out of time`);
+    io.to(room.code).emit('time-up', { playerId: p.id, name: p.name });
+    if (card) playCard(room, p, card);
+    else {
+      room.round.done.add(p.id);
+      nextTurn(room);
+    }
+    broadcast(room);
+  }, Math.max(0, left));
+}
+
+// Put an allowed card on the table and move the turn on.
+function playCard(room, player, card) {
+  const opening = room.round.played.length === 0;
+  const lead = leadSuit(room);
+  player.hand.splice(player.hand.indexOf(card), 1);
+  if (game(room).hukum && !room.trump && lead && card.suit !== lead) {
+    room.trump = card.suit;
+    addLog(room, `👑 ${player.name} had no ${SUIT_NAME[lead]} and played ${label(card)}: ${SUIT_NAME[card.suit]} is now HUKUM for this game`);
+    io.to(room.code).emit('hukum-set', { suit: card.suit, by: player.name });
+  }
+  room.round.played.push({ playerId: player.id, name: player.name, card });
+  room.round.done.add(player.id);
+  addLog(room, opening ? `${player.name} opened round ${room.round.n} with ${label(card)}` : `${player.name} played ${label(card)}`);
+  nextTurn(room);
+}
+
 function broadcast(room) {
   const key = `${room.phase}:${room.gameNo}:${room.round.n}:${currentTurnId(room)}`;
   if (key !== room.turnKey) {
+    // The clock waits while the last round is swept off the table.
+    const pause = room.phase === 'playing' && room.round.n > 1 && !room.round.played.length ? ROUND_PAUSE_MS : 0;
     room.turnKey = key;
-    room.turnSince = Date.now();
+    room.turnSince = Date.now() + pause;
   }
+  armTurnTimer(room);
   for (const p of room.players.values()) {
     if (p.connected && p.socketId) io.to(p.socketId).emit('state', publicState(room, p.id));
   }
@@ -734,12 +779,13 @@ io.on('connection', (socket) => {
   });
 
   // Packs and cards each, between games. cards: 0 = share out the whole deck.
-  socket.on('set-options', ({ decks, cards } = {}) => {
+  socket.on('set-options', ({ decks, cards, timer } = {}) => {
     if (!isHost()) return fail('Only the host can change this');
     if (room.phase === 'playing') return fail('End the game first to change this');
     const clamp = (v, lo, hi, old) => (Number.isInteger(v) ? Math.min(Math.max(v, lo), hi) : old);
     room.settings.decks = clamp(decks, 1, 4, room.settings.decks);
     room.settings.cards = clamp(cards, 0, 52, room.settings.cards);
+    if (TURN_TIMERS.includes(timer)) room.settings.timer = timer;
     broadcast(room);
   });
 
@@ -900,18 +946,7 @@ io.on('connection', (socket) => {
     if (!cardAllowed(room, player, card)) {
       return fail(`You must follow the opening suit: play a ${SUIT_NAME[leadSuit(room)]} card.`);
     }
-    player.hand.splice(i, 1);
-    const opening = room.round.played.length === 0;
-    const lead = leadSuit(room);
-    if (game(room).hukum && !room.trump && lead && card.suit !== lead) {
-      room.trump = card.suit;
-      addLog(room, `👑 ${player.name} had no ${SUIT_NAME[lead]} and played ${label(card)}: ${SUIT_NAME[card.suit]} is now HUKUM for this game`);
-      io.to(room.code).emit('hukum-set', { suit: card.suit, by: player.name });
-    }
-    room.round.played.push({ playerId: player.id, name: player.name, card });
-    room.round.done.add(player.id);
-    addLog(room, opening ? `${player.name} opened round ${room.round.n} with ${label(card)}` : `${player.name} played ${label(card)}`);
-    nextTurn(room);
+    playCard(room, player, card);
     broadcast(room);
   });
 

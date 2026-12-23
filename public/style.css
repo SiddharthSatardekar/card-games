@@ -126,7 +126,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .card em { position: absolute; right: 9%; bottom: 5%; font-style: normal; font-size: calc(var(--w) * .5); line-height: 1; }
 .back { display: block; width: var(--pw); height: calc(var(--pw) * 1.45); border-radius: calc(var(--pw) * .12); border: 3px solid #fff; background: repeating-linear-gradient(45deg, #8a2a2a 0 6px, #6e1f1f 6px 12px); box-shadow: 0 3px 8px rgba(0,0,0,.4); }
 
-.spot { --w: var(--pw); transform: translate(-50%, -50%) rotate(var(--r, 0deg)); transition: opacity .3s, box-shadow .3s; }
+.spot { --w: var(--pw); transform: translate(-50%, -50%) rotate(var(--r, 0deg)); transition: opacity .15s, box-shadow .15s; will-change: transform; }
 #spots .spot { position: absolute; }
 .spot.lead { box-shadow: 0 0 0 2px rgba(69,212,131,.85), 0 3px 8px rgba(0,0,0,.4); }
 .spot.trump { box-shadow: 0 0 0 3px var(--gold), 0 0 16px rgba(244,197,66,.6); }
@@ -208,13 +208,13 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 #meSlot { display: grid; place-items: center; align-self: center; --b: 64px; }
 #handBox { position: relative; }
 #hand { position: relative; }
-#hand .card { position: absolute; left: 0; top: 0; --x: 0px; --y: 0px; --r: 0deg; --dx: 0px; --dy: 0px; transform: translate(calc(var(--x) + var(--dx)), calc(var(--y) + var(--dy))) rotate(var(--r)); transform-origin: 50% 120%; transition: transform .2s ease, filter .2s; cursor: pointer; touch-action: none; }
+#hand .card { position: absolute; left: 0; top: 0; --x: 0px; --y: 0px; --r: 0deg; transform: translate(var(--x), var(--y)) rotate(var(--r)); transform-origin: 50% 120%; transition: transform .12s ease-out; cursor: pointer; touch-action: none; }
 #hand .card.ok { outline: 3px solid var(--gold); }
 /* a lifted card still answers taps where it used to be, not the card beneath it */
 #hand .card.sel::after, #hand .card.ok::after { content: ''; position: absolute; inset: 0 0 -30px; }
-#hand .card.no { filter: brightness(.55); }
+#hand .card.no::before { content: ''; position: absolute; inset: 0; z-index: 1; border-radius: inherit; background: rgba(0,0,0,.45); }
 #hand .card.sel { outline: 3px solid var(--gold); box-shadow: 0 12px 24px rgba(0,0,0,.6), 0 0 18px rgba(244,197,66,.55); }
-#hand .card.drag { transition: none; z-index: 60 !important; box-shadow: 0 18px 34px rgba(0,0,0,.65); cursor: grabbing; transform: translate(calc(var(--x) + var(--dx)), calc(var(--y) + var(--dy))) rotate(4deg) scale(1.06); }
+#hand .card.drag { transition: none; z-index: 60 !important; box-shadow: 0 18px 34px rgba(0,0,0,.65); cursor: grabbing; will-change: transform; }
 #hand .card.nope { animation: nope .35s ease; }
 @keyframes nope { 25% { margin-left: -7px; } 75% { margin-left: 7px; } }
 .handmsg { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 14px; text-align: center; }
@@ -296,3 +296,4 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 #board { scrollbar-width: thin; scrollbar-color: #47785c transparent; }
 /* on a big table the list scrolls but the buttons stay in sight */
 .score .actions { position: sticky; bottom: -8px; background: #14231b; padding: 10px 0; margin: 8px 0 -10px; border-radius: 0 0 20px 20px; }
+.timer { display: flex; flex-direction: column; gap: 8px; } .timer .chips { justify-content: flex-start; }
