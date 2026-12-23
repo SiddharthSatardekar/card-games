@@ -17,14 +17,16 @@ Play cards online with friends, with voice and video chat.
 - **The table:** A real card table with everyone seated round it. Each played card lies in front of the person who played it, a green edge marks the one currently winning, and a ring round a picture shows whose turn it is.
 - **Playing a card:** Tap (or click) once to select and again to play, or swipe it up to the table. Drag it onto a friend to give it to them. Your hand sorts itself, and cards you can't play now are dimmed.
 - **Winning a round:** The winning card glows, the cards sweep to the winner and the next round starts by itself. Finished rounds are listed under the table; tap one to see its cards.
-- **Game types** (the host picks one before dealing):
-  - **Default:** follow the opening suit (draw if you can't); highest card of the opening suit wins.
-  - **Mendi Coat:** two teams by alternate seats, for an even number of players (tap a player to let them sit out). The first card played off-suit sets **Hukum** (trump) for the rest of the game. The team that captures the most 10s wins (2–2 is a tie).
+- **Game types** (the host picks one before dealing, and **Singles** or **Teams** for any of them; in teams every other seat plays together):
+  - **Default:** follow the opening suit (draw if you can't); highest card of the opening suit wins. Most rounds wins.
+  - **Mendi Coat:** every card is dealt. The first card played off-suit sets **Hukum** (trump) for the rest of the game. Whoever captures the most 10s wins.
+  - **Rang:** one player sees 5 cards and picks Hukum, then the rest are dealt. The first to win more than half of the rounds wins.
+  - **Spades:** everyone sees 5 cards and says how many rounds they'll win; the highest number picks Hukum. Reaching your number scores 10 a round plus 1 for each extra, missing it loses 10 a round.
 
   New games are added in `GAMES` at the top of `server.js`.
 - **The evening's score:** A game ends by itself when the cards run out. Games won add up until the host ends the evening, which crowns a winner and makes a picture to share.
 - **Menus:** Tap a player's picture to give them a card. The host also finds Make host, Skip this turn, Sit out and Remove there. Tap your own picture to send a reaction. Everything else is behind the ⋯ button: sounds, rules, what happened so far, microphone, your name, and for the host the table's look (green felt, blue felt or wood) and End game.
-- **Computer players:** The host can add 1, 2 or 3 before dealing. They play both games by themselves, seeing only their own cards.
+- **Computer players:** The host can add 1, 2 or 3 before dealing. They play every game by themselves, seeing only their own cards.
 - **Turn timer:** Off by default. Before dealing, the host can choose 30, 60, 90 or 120 seconds for each turn. When time runs out, that player's lowest allowed card is played for them.
 - **Slow or missing players:** The host can skip whoever's turn it is with the Skip button on the table. If the host leaves, or is gone for 30 seconds, the next player becomes host.
 - **Voice and video (optional):** Your picture turns into your video. A popup explains how to unblock the camera or mic if the browser blocked it.

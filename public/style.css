@@ -304,3 +304,14 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .actions .timerow { flex-basis: 100%; }
 .short #center .timerow { display: none; } /* no room on a sideways phone: it is under "change" */
 .tall #center .timerow { gap: 3px; font-size: 12px; } .tall #center .timerow button { min-width: 34px; padding: 3px 6px; font-size: 12px; }
+/* Before the first round: say a number, pick Hukum */
+.say, .suits { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.say button { min-width: 46px; padding: 0 14px; font-size: 18px; font-weight: 800; background: rgba(13,30,21,.9); }
+.say button.gold { background: var(--gold); font-size: 16px; white-space: nowrap; }
+.say output { min-width: 40px; font: 800 28px var(--head); text-shadow: 0 2px 5px #000; }
+.suits button { width: 58px; height: 58px; padding: 0; font-size: 34px; line-height: 1; background: #fff; color: #1b1b1b; border-radius: 12px; }
+.suits button.red { color: var(--red); }
+.suits button:hover:not(:disabled) { background: #fff3c9; }
+.short .suits button { width: 46px; height: 46px; font-size: 27px; }
+.score td small { display: block; font-weight: 400; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.tall #center { gap: 8px; }

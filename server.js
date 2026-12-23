@@ -154,37 +154,82 @@ function label(c) {
 // when everyone has played, the winner scores and starts the next round.
 // Players holding the opening suit must follow it, and the highest card of that
 // suit wins. Someone who can't follow may draw while there is a deck.
-//   teams: alternate seats play together and every card is dealt; most 10s wins
-//   hukum: the first off-suit card sets the trump suit for the game
+// The host picks singles or teams for any game (room.settings.teams). In teams,
+// alternate seats play together.
+//   teams: start with teams chosen
+//   all: every card is dealt, whatever the "cards each" setting says
+//   goal: what is counted at the end: 'round', 'ten' or 'point'
+//   hukum: how the trump suit is set: 'offsuit' by the first off-suit card,
+//          'pick' by one player who has seen their first cards
+//   bid: everyone first says how many rounds they will win; the highest picks Hukum
+//   half: the game is over once someone has won more than half of the rounds
 const GAMES = {
   default: {
     name: 'Default',
     short: 'Default',
+    goal: 'round',
     rules: [
       'Players take turns in seat order. The round winner starts the next round.',
       'On your turn, play <b>one card</b> to the table. Your turn ends when you play.',
       'The first card of the round is the <b>opening card</b>. Its suit must be followed.',
       'If you have that suit, you must play it. If not, you may draw from the deck (as many as you like), then play any card.',
       'When everyone has played, the <b>highest card of the opening suit</b> wins. A is highest, then K, Q, J, 10 … 2. Other suits can\'t win, even an Ace.',
+      'The game ends when the cards run out. <b>Most rounds won</b> wins; in teams, partners\' rounds are added together.',
     ],
   },
   mendicot: {
     name: 'Mendi Coat',
     short: 'Mendi Coat',
     teams: true,
-    hukum: true,
+    all: true,
+    goal: 'ten',
+    hukum: 'offsuit',
     rules: [
-      'Played in <b>two teams</b> by alternate seats: seats 1, 3, 5… against seats 2, 4, 6…. With four players, partners sit opposite each other. It needs an even number of players; with an odd number the host taps a player and picks <b>Sit out</b>.',
-      '<b>All the cards</b> are dealt. If they can\'t be shared equally, a few 2s are left out.',
+      '<b>All the cards</b> are dealt. If they can\'t be shared equally, a few of the lowest cards are left out.',
       'Players take turns in seat order. Play <b>one card</b>; the first card sets the suit and you must follow it if you can.',
       'If you have no card of the opening suit, play any card. The <b>first time</b> anyone does this, that card\'s suit becomes <b>Hukum</b> (trump) for the rest of the game.',
       'A <b>Hukum</b> card beats every other suit, even an Ace. If several Hukum cards are played, the highest Hukum wins (A high).',
-      'Otherwise the <b>highest card of the opening suit</b> wins the hand. The winner takes the cards for their team and starts the next hand.',
-      'When all cards are played, the team that captured the <b>most 10s</b> wins: 3 or 4 tens wins, 2 each is a tie.',
+      'Otherwise the <b>highest card of the opening suit</b> wins the round. The winner takes the cards and starts the next round.',
+      'When all cards are played, whoever captured the <b>most 10s</b> wins. In teams, partners\' 10s are added together and 2 each is a tie. In singles, equal 10s are decided by rounds won.',
+    ],
+  },
+  rang: {
+    name: 'Rang',
+    short: 'Rang',
+    teams: true,
+    all: true,
+    goal: 'round',
+    hukum: 'pick',
+    half: true,
+    rules: [
+      'Everyone first gets <b>5 cards</b>. One player looks at theirs and picks <b>Hukum</b> (trump) from the suits they hold. A different player picks each game.',
+      'Then <b>all the other cards</b> are dealt, and the player who picked Hukum starts.',
+      'Play <b>one card</b> each. The first card sets the suit and you must follow it if you can. If you can\'t, play any card.',
+      'The <b>highest Hukum</b> wins the round. With no Hukum on the table, the highest card of the opening suit wins (A high).',
+      'The first to win <b>more than half of the rounds</b> wins the game: 7 of 13 with four players in teams. In singles, if nobody gets that far, most rounds wins.',
+    ],
+  },
+  spades: {
+    name: 'Spades',
+    short: 'Spades',
+    teams: true,
+    all: true,
+    goal: 'point',
+    hukum: 'pick',
+    bid: true,
+    rules: [
+      'Everyone first gets <b>5 cards</b> and says, in turn, <b>how many rounds they will win</b>.',
+      'Whoever says the <b>highest number</b> picks <b>Hukum</b> (trump) from the suits in their 5 cards. If two say the same, the first one picks.',
+      'Then <b>all the other cards</b> are dealt, and the player who picked Hukum starts.',
+      'Play <b>one card</b> each. The first card sets the suit and you must follow it if you can. If you can\'t, play any card.',
+      'The <b>highest Hukum</b> wins the round. With no Hukum on the table, the highest card of the opening suit wins (A high).',
+      'Win as many rounds as you said: <b>10 points for each round you said</b>, and 1 for every extra round. Win fewer and you <b>lose</b> 10 for each round you said. Most points wins.',
+      'In teams, partners\' numbers and rounds are added together.',
     ],
   },
 };
-const GAME_LIST = Object.entries(GAMES).map(([id, g]) => ({ id, name: g.name, short: g.short, teams: !!g.teams }));
+const GAME_LIST = Object.entries(GAMES).map(([id, g]) => ({ id, name: g.name, short: g.short }));
+const FIRST_CARDS = 5; // seen before Hukum is picked
 
 function game(room) {
   return GAMES[room.settings.game] || GAMES.default;
@@ -220,7 +265,7 @@ function winReason(room) {
 }
 
 function canDraw(room, p) {
-  if (room.deck.length === 0) return false;
+  if (room.step !== 'play' || room.deck.length === 0) return false;
   if (p.hand.length === 0) return true;
   const suit = leadSuit(room);
   if (!suit) return false; // the leader plays from their hand
@@ -269,14 +314,19 @@ function createRoom() {
     evening: null, // final standings once the host ends the evening
     turnKey: '', // whose turn it is; the turn clock restarts when this changes
     turnSince: Date.now(),
-    settings: { decks: 1, game: 'default', cards: 7, theme: 'green', timer: 0 }, // cards: 0 = deal them all; timer: seconds per turn, 0 = off
+    settings: { decks: 1, game: 'default', teams: false, cards: 7, theme: 'green', timer: 0 }, // cards: 0 = deal them all; timer: seconds per turn, 0 = off
     turnIndex: 0,
     log: [],
     emptySince: null,
     round: freshRound(1),
-    teamTens: [0, 0], // team games: 10s captured by team A and team B
+    step: 'play', // while playing: 'bid' -> 'hukum' -> 'play'
+    count: 0, // cards each once all are dealt, so also the number of rounds
+    bidOrder: [],
+    teamWins: [0, 0], // rounds, bids and 10s of team A and team B
+    teamBids: [0, 0],
+    teamTens: [0, 0],
     teamTenCards: [[], []],
-    trump: null, // Mendi Coat: Hukum suit, set by the first off-suit card
+    trump: null, // Hukum suit
     lastRound: null, // { n, played, winnerIdx, winnerName, suit }
     history: [], // finished rounds: [{ n, winner, card, played, winnerIdx, suit }]
   };
@@ -322,7 +372,7 @@ function nextHost(room) {
 // Returns Map playerId -> 0|1.
 function teamsOf(room) {
   const m = new Map();
-  if (!game(room).teams) return m;
+  if (!room.settings.teams) return m;
   if (room.phase === 'playing' || room.phase === 'over') {
     for (const p of room.players.values()) if (p.team === 0 || p.team === 1) m.set(p.id, p.team);
   } else connectedOrder(room).forEach((id, i) => m.set(id, i % 2));
@@ -354,6 +404,7 @@ function pending(room) {
 // is left, the round is scored.
 function nextTurn(room) {
   if (room.phase !== 'playing') return;
+  if (room.step !== 'play') return nextSetup(room);
   const len = room.order.length;
   if (!len) return;
   for (let step = 1; step <= len; step++) {
@@ -384,6 +435,68 @@ function nextTurn(room) {
   }
 }
 
+// Before the first round: whose turn is it to say a number, or to pick Hukum?
+function nextSetup(room) {
+  const seats = connectedOrder(room);
+  if (!seats.length) return;
+  const len = room.order.length;
+  const seatAfter = (ok) => {
+    for (let k = 1; k <= len; k++) {
+      const idx = (room.turnIndex + k) % len;
+      if (seats.includes(room.order[idx]) && ok(room.players.get(room.order[idx]))) return idx;
+    }
+    return -1;
+  };
+  if (room.step === 'bid') {
+    const idx = seatAfter((p) => p.bid === null);
+    if (idx >= 0) {
+      room.turnIndex = idx;
+      return;
+    }
+    room.step = 'hukum';
+  }
+  const bids = room.bidOrder.filter((id) => seats.includes(id)).map((id) => room.players.get(id));
+  const top = bids.length ? bids.reduce((a, b) => (b.bid > a.bid ? b : a)) : null; // the first to say it wins a draw
+  room.turnIndex = top ? room.order.indexOf(top.id) : Math.max(0, seatAfter(() => true));
+}
+
+function sayRounds(room, p, n) {
+  p.bid = n;
+  room.bidOrder.push(p.id);
+  if (p.team === 0 || p.team === 1) room.teamBids[p.team] += n;
+  addLog(room, `${p.name} says ${n} round${n === 1 ? '' : 's'}`);
+  nextTurn(room);
+}
+
+// Hukum is picked from the first cards; then everyone gets the rest.
+function pickHukum(room, p, suit) {
+  room.trump = suit;
+  room.step = 'play';
+  addLog(room, `👑 ${p.name} picked ${SUIT_NAME[suit]} as HUKUM`);
+  io.to(room.code).emit('hukum-set', { suit, by: p.name });
+  dealUpTo(room, room.count);
+  room.turnIndex = room.order.indexOf(p.id);
+}
+
+function dealUpTo(room, count) {
+  const players = room.order.map((id) => room.players.get(id)).filter((p) => !p.waiting && !p.sittingOut);
+  for (let n = 1; n <= count; n++) {
+    for (const p of players) if (p.hand.length < n && room.deck.length) p.hand.push(room.deck.pop());
+  }
+}
+
+// The suit someone would choose as Hukum: the longest, then the strongest.
+function bestSuit(p) {
+  const worth = (suit) => p.hand.filter((c) => c.suit === suit).reduce((n, c) => n + 20 + RANK_VALUE[c.rank], 0);
+  return SUITS.reduce((a, b) => (worth(b) > worth(a) ? b : a));
+}
+
+// Out of time, or skipped by the host, before the first round.
+function autoSetup(room, p) {
+  if (room.step === 'bid') sayRounds(room, p, 1);
+  else pickHukum(room, p, bestSuit(p));
+}
+
 function finishRound(room) {
   const r = room.round;
   const wi = winningIndex(room);
@@ -396,19 +509,21 @@ function finishRound(room) {
   if (room.history.length > 100) room.history.shift();
   room.discard.push(...r.played.map((x) => x.card));
   addLog(room, `🏆 ${win.name} won round ${r.n} with ${label(win.card)}`);
-  if (game(room).teams) {
-    const team = teamsOf(room).get(win.playerId);
-    const tens = r.played.filter((x) => x.card.rank === '10').length;
-    if (team !== undefined && tens) {
-      room.teamTens[team] += tens;
-      room.teamTenCards[team].push(...r.played.map((x) => x.card).filter((c) => c.rank === '10'));
-      room.history[room.history.length - 1].tens = tens;
-      addLog(room, `🔟 Team ${'AB'[team]} captured ${tens} ten${tens > 1 ? 's' : ''} (now ${room.teamTens[team]})`);
+  const team = teamsOf(room).get(win.playerId);
+  if (team !== undefined) room.teamWins[team] += 1;
+  const tens = game(room).goal === 'ten' ? r.played.map((x) => x.card).filter((c) => c.rank === '10') : [];
+  if (tens.length) {
+    if (winner) winner.tens = (winner.tens || 0) + tens.length;
+    if (team !== undefined) {
+      room.teamTens[team] += tens.length;
+      room.teamTenCards[team].push(...tens);
     }
+    addLog(room, `🔟 ${team === undefined ? win.name : `Team ${'AB'[team]}`} captured ${tens.length} ten${tens.length > 1 ? 's' : ''}`);
   }
-  io.to(room.code).emit('round-result', { n: r.n, winner: win.name, winnerId: win.playerId, card: label(win.card), played: r.played, winnerIdx: wi, suit: leadSuit(room), reason, trump: room.trump || null, team: teamsOf(room).get(win.playerId) ?? null });
+  io.to(room.code).emit('round-result', { n: r.n, winner: win.name, winnerId: win.playerId, card: label(win.card), played: r.played, winnerIdx: wi, suit: leadSuit(room), reason, trump: room.trump || null, team: team ?? null });
 
   room.round = freshRound(r.n + 1);
+  if (game(room).half && (team === undefined ? winner?.wins || 0 : room.teamWins[team]) > room.count / 2) return finishGame(room);
   // The game ends by itself when the cards run out.
   const inGame = connectedOrder(room);
   if (inGame.length && inGame.every((id) => !room.players.get(id).hand.length)) return finishGame(room);
@@ -422,40 +537,45 @@ function finishRound(room) {
 }
 
 // Work out who won, add it to tonight's score and show everyone the scoreboard.
-// Normal games: most rounds won. Team games: most 10s captured.
+const points = (bid, wins) => (wins >= bid ? bid * 10 + (wins - bid) : -bid * 10);
 function finishGame(room) {
   const g = game(room);
   const all = room.order.map((id) => room.players.get(id));
   const dealt = all.filter((p) => !p.waiting && !p.sittingOut);
+  const total = (tens, bid, wins) => (g.goal === 'ten' ? tens || 0 : g.goal === 'point' ? points(bid || 0, wins || 0) : wins || 0);
   let winners;
   let teams = null;
-  if (g.teams) {
-    const [a, b] = room.teamTens;
+  if (room.settings.teams) {
+    const [a, b] = [0, 1].map((t) => total(room.teamTens[t], room.teamBids[t], room.teamWins[t]));
     const winner = a > b ? 0 : b > a ? 1 : -1;
-    teams = { tens: [a, b], winner };
+    teams = { totals: [a, b], bids: room.teamBids, wins: room.teamWins, winner };
     winners = dealt.filter((p) => p.team === winner);
   } else {
-    const top = Math.max(0, ...dealt.map((p) => p.wins || 0));
-    winners = top ? dealt.filter((p) => p.wins === top) : [];
+    // equal 10s are decided by rounds won
+    const rank = (p) => total(p.tens, p.bid, p.wins) + (g.goal === 'ten' ? (p.wins || 0) / 1000 : 0);
+    const top = Math.max(...dealt.map(rank));
+    winners = dealt.some((p) => p.wins) ? dealt.filter((p) => rank(p) === top) : [];
   }
   room.gameNo += 1;
   for (const p of winners) p.tonight = (p.tonight || 0) + 1;
-  const score = (p) => (!dealt.includes(p) ? -1 : teams ? teams.tens[p.team] ?? 0 : p.wins || 0);
+  // null: wasn't in this game
+  const score = (p) => (!dealt.includes(p) ? null : teams ? teams.totals[p.team] ?? 0 : total(p.tens, p.bid, p.wins));
   room.result = {
     no: room.gameNo,
     game: g.name,
+    goal: g.goal,
     winners: winners.map((p) => p.id),
     teams,
     rows: all
-      .map((p) => ({ id: p.id, name: p.name, score: score(p), team: teams ? p.team ?? null : null, tonight: p.tonight || 0 }))
-      .sort((x, y) => y.score - x.score || y.tonight - x.tonight),
+      .map((p) => ({ id: p.id, name: p.name, score: score(p), bid: p.bid ?? null, wins: p.wins || 0, team: teams ? p.team ?? null : null, tonight: p.tonight || 0 }))
+      .sort((x, y) => (y.score ?? -1e9) - (x.score ?? -1e9) || winners.some((p) => p.id === y.id) - winners.some((p) => p.id === x.id) || y.tonight - x.tonight),
   };
   const names = winners.map((p) => p.name).join(' + ');
   addLog(room, !names ? `Game ${room.gameNo} is a tie` : `🏆 ${names} won game ${room.gameNo}`);
   room.phase = 'over';
-  const tens = room.teamTenCards; // still shown while the last round is swept up
+  const { teamTenCards, teamWins, teamBids } = room; // still shown while the last round is swept up
   collectAll(room);
-  room.teamTenCards = tens;
+  Object.assign(room, { teamTenCards, teamWins, teamBids });
 }
 
 // After someone disconnects or reconnects: if the round was waiting only on
@@ -483,7 +603,9 @@ function publicState(room, viewerId) {
     turnId: playing ? currentTurnId(room) : null,
     turnAge: Date.now() - room.turnSince,
     settings: room.settings,
-    game: { id: room.settings.game, ...game(room) },
+    game: { id: room.settings.game, ...game(room), teams: room.settings.teams },
+    step: room.step,
+    count: room.count,
     games: GAME_LIST,
     deckCount: room.deck.length,
     discardCount: room.discard.length,
@@ -495,7 +617,8 @@ function publicState(room, viewerId) {
       winningIdx: winningIndex(room),
     },
     lastRound: room.lastRound,
-    teamTens: room.teamTens,
+    teamWins: room.teamWins,
+    teamBids: room.teamBids,
     teamTenCards: room.teamTenCards,
     trump: game(room).hukum ? room.trump : null,
     canDraw: me && playing ? currentTurnId(room) === me.id && canDraw(room, me) : false,
@@ -512,6 +635,8 @@ function publicState(room, viewerId) {
         bot: !!p.bot,
         cardCount: p.hand.length,
         wins: p.wins || 0,
+        tens: p.tens || 0,
+        bid: p.bid ?? null,
         tonight: p.tonight || 0,
         sittingOut: !!p.sittingOut,
         waiting: !!p.waiting,
@@ -539,7 +664,8 @@ function armTurnTimer(room) {
     const card = p.hand.filter((c) => cardAllowed(room, p, c)).sort((a, b) => RANK_VALUE[a.rank] - RANK_VALUE[b.rank])[0];
     addLog(room, `⏱ ${p.name} ran out of time`);
     io.to(room.code).emit('time-up', { playerId: p.id, name: p.name });
-    if (card) playCard(room, p, card);
+    if (room.step !== 'play') autoSetup(room, p);
+    else if (card) playCard(room, p, card);
     else {
       room.round.done.add(p.id);
       nextTurn(room);
@@ -575,13 +701,24 @@ function addBot(room) {
   addLog(room, `${p.name} (computer) joined`);
 }
 
+// How many rounds a computer player thinks it can win, from its first cards.
+function botRounds(room, p) {
+  const players = connectedOrder(room).length;
+  const high = p.hand.reduce((n, c) => n + ({ A: 1, K: 0.7, Q: 0.4, J: 0.2 }[c.rank] || 0), 0);
+  const longest = Math.max(...SUITS.map((s) => p.hand.filter((c) => c.suit === s).length));
+  const guess = high * Math.min(2, 4 / players) + ((room.count - p.hand.length) / players) * 0.85 + Math.max(0, longest - 2) * 0.5;
+  return Math.min(room.count, Math.max(1, Math.round(guess)));
+}
+
 function botCard(room, p) {
-  const { teams } = game(room);
+  const { teams } = room.settings;
+  const { all, goal } = game(room);
+  const tens = goal === 'ten';
   const { played } = room.round;
   const { trump } = room;
   const v = (c) => RANK_VALUE[c.rank];
-  // What a card is worth keeping: in team games 10s and Hukum are precious.
-  const cost = (c) => v(c) + (teams && c.rank === '10' ? 50 : 0) + (trump && c.suit === trump ? 100 : 0);
+  // What a card is worth keeping: Hukum, and 10s where they count.
+  const cost = (c) => v(c) + (tens && c.rank === '10' ? 50 : 0) + (trump && c.suit === trump ? 100 : 0);
   const by = (f) => (a, b) => f(a) - f(b);
   const hand = p.hand.filter((c) => cardAllowed(room, p, c)).sort(by(cost));
   const cheapest = hand[0];
@@ -589,37 +726,39 @@ function botCard(room, p) {
   const lead = leadSuit(room);
 
   if (!lead) {
-    const strong = hand.filter((c) => !(teams && c.rank === '10') && c.suit !== trump).sort((a, b) => v(b) - v(a) || count(b.suit) - count(a.suit));
-    return strong[0] && (!teams || v(strong[0]) >= 13) ? strong[0] : cheapest;
+    const strong = hand.filter((c) => !(tens && c.rank === '10') && c.suit !== trump).sort((a, b) => v(b) - v(a) || count(b.suit) - count(a.suit));
+    return strong[0] && (!all || v(strong[0]) >= 13) ? strong[0] : cheapest;
   }
 
   const winning = played[winningIndex(room)];
   const best = winning.card;
   const last = pending(room).length === 1;
-  const setsHukum = game(room).hukum && !trump && hand[0].suit !== lead;
+  const setsHukum = game(room).hukum === 'offsuit' && !trump && hand[0].suit !== lead;
   const beats = hand.filter((c) => {
     if (setsHukum) return true;
     if (c.suit === best.suit) return v(c) > v(best);
     return !!trump && c.suit === trump;
   });
-  const ten = teams && hand.find((c) => c.rank === '10' && (!trump || c.suit !== trump));
+  const ten = tens && hand.find((c) => c.rank === '10' && (!trump || c.suit !== trump));
 
   if (teams && room.players.get(winning.playerId)?.team === p.team) {
     // Partner is winning: hand over a 10 if that looks safe, otherwise save cards.
     return ten && (last || v(best) === 14) ? ten : cheapest;
   }
   if (!beats.length) return cheapest;
-  if (last) return (teams && beats.find((c) => c.rank === '10')) || beats[0];
+  if (last) return (tens && beats.find((c) => c.rank === '10')) || beats[0];
   if (setsHukum) return [...hand].sort((a, b) => count(b.suit) - count(a.suit) || cost(a) - cost(b))[0];
   if (hand[0].suit !== lead) {
-    const worth = played.some((x) => x.card.rank === '10') || played.length >= pending(room).length;
+    const worth = !tens || played.some((x) => x.card.rank === '10') || played.length >= pending(room).length;
     return worth ? beats[0] : cheapest; // cut with a small Hukum
   }
-  const top = beats.filter((c) => !(teams && c.rank === '10')).at(-1);
+  const top = beats.filter((c) => !(tens && c.rank === '10')).at(-1);
   return top && v(top) >= 12 ? top : cheapest;
 }
 
 function botMove(room, p) {
+  if (room.step === 'bid') return sayRounds(room, p, botRounds(room, p));
+  if (room.step === 'hukum') return pickHukum(room, p, bestSuit(p));
   // Can't follow: try the deck once, then throw something away.
   const cantFollow = leadSuit(room) && !p.hand.some((c) => c.suit === leadSuit(room));
   if (p.botDrawKey !== room.turnKey) {
@@ -661,7 +800,7 @@ function playCard(room, player, card) {
   const opening = room.round.played.length === 0;
   const lead = leadSuit(room);
   player.hand.splice(player.hand.indexOf(card), 1);
-  if (game(room).hukum && !room.trump && lead && card.suit !== lead) {
+  if (game(room).hukum === 'offsuit' && !room.trump && lead && card.suit !== lead) {
     room.trump = card.suit;
     addLog(room, `👑 ${player.name} had no ${SUIT_NAME[lead]} and played ${label(card)}: ${SUIT_NAME[card.suit]} is now HUKUM for this game`);
     io.to(room.code).emit('hukum-set', { suit: card.suit, by: player.name });
@@ -673,10 +812,10 @@ function playCard(room, player, card) {
 }
 
 function broadcast(room) {
-  const key = `${room.phase}:${room.gameNo}:${room.round.n}:${currentTurnId(room)}`;
+  const key = `${room.phase}:${room.gameNo}:${room.step}:${room.round.n}:${currentTurnId(room)}`;
   if (key !== room.turnKey) {
-    // The clock waits while the last round is swept off the table.
-    const pause = room.phase === 'playing' && room.round.n > 1 && !room.round.played.length ? ROUND_PAUSE_MS : 0;
+    // The clock waits while the last round is swept off the table, or Hukum is shown.
+    const pause = room.phase === 'playing' && room.step === 'play' && (room.round.n > 1 || room.trump) && !room.round.played.length ? ROUND_PAUSE_MS : 0;
     room.turnKey = key;
     room.turnSince = Date.now() + pause;
   }
@@ -692,6 +831,10 @@ function collectAll(room) {
   room.discard = [];
   room.round = freshRound(room.round.n);
   room.lastRound = null;
+  room.step = 'play';
+  room.bidOrder = [];
+  room.teamWins = [0, 0];
+  room.teamBids = [0, 0];
   room.teamTens = [0, 0];
   room.teamTenCards = [[], []];
   room.trump = null;
@@ -774,34 +917,39 @@ io.on('connection', (socket) => {
     for (const p of room.players.values()) p.waiting = false;
     const seats = connectedOrder(room);
     if (seats.length < 2) return fail('You need at least 2 players. Send the invite link to a friend.');
-    if (g.teams && seats.length % 2) {
-      return fail(`${g.name} needs an even number of players (${seats.length} now). Add a computer player, or tap someone's picture and pick Sit out.`);
+    const { teams } = room.settings;
+    if (teams && seats.length % 2) {
+      return fail(`Teams need an even number of players (${seats.length} now). Add a computer player, choose Singles, or tap someone's picture and pick Sit out.`);
     }
     collectAll(room);
-    if (g.teams) {
-      // everyone needs the same number of cards: leave out a few 2s if necessary
+    if (g.all) {
+      // everyone needs the same number of cards: leave out a few of the lowest if necessary
       for (let extra = room.deck.length % seats.length; extra > 0; extra--) {
-        room.deck.splice(room.deck.findIndex((c) => c.rank === '2'), 1);
+        const low = Math.min(...room.deck.map((c) => RANK_VALUE[c.rank]));
+        room.deck.splice(room.deck.findIndex((c) => RANK_VALUE[c.rank] === low), 1);
       }
     }
     const most = Math.floor(room.deck.length / seats.length);
-    const count = g.teams || !room.settings.cards ? most : Math.min(room.settings.cards, most);
+    const count = g.all || !room.settings.cards ? most : Math.min(room.settings.cards, most);
     for (const p of room.players.values()) {
       p.wins = 0;
+      p.tens = 0;
+      p.bid = null;
       p.waiting = !seats.includes(p.id);
-      p.team = g.teams && !p.waiting ? seats.indexOf(p.id) % 2 : null;
+      p.team = teams && !p.waiting ? seats.indexOf(p.id) % 2 : null;
     }
-    for (let i = 0; i < count; i++) {
-      for (const id of seats) room.players.get(id).hand.push(room.deck.pop());
-    }
+    room.count = count;
+    room.step = g.bid ? 'bid' : g.hukum === 'pick' ? 'hukum' : 'play';
+    dealUpTo(room, room.step === 'play' ? count : Math.min(FIRST_CARDS, count));
     room.history = [];
     room.round = freshRound(1);
     room.result = null;
     room.evening = null;
     room.phase = 'playing';
-    room.turnIndex = firstSeatIndex(room);
+    // where Hukum is picked, a different player goes first each game
+    room.turnIndex = room.step === 'play' ? firstSeatIndex(room) : room.order.indexOf(seats[room.gameNo % seats.length]);
     room.turnKey = '';
-    addLog(room, `${player.name} dealt ${count} card${count > 1 ? 's' : ''} to each of ${seats.length} players (${g.name})`);
+    addLog(room, `${player.name} dealt ${count} card${count > 1 ? 's' : ''} to each of ${seats.length} players (${g.name}, ${teams ? 'teams' : 'singles'})`);
     broadcast(room);
   });
 
@@ -822,6 +970,8 @@ io.on('connection', (socket) => {
     for (const p of room.players.values()) {
       p.waiting = false;
       p.wins = 0;
+      p.tens = 0;
+      p.bid = null;
       p.team = null;
     }
     room.history = [];
@@ -894,9 +1044,36 @@ io.on('connection', (socket) => {
     if (!Object.hasOwn(GAMES, id) || id === room.settings.game) return;
     if (room.phase === 'playing') return fail('End the game first to choose another one');
     room.settings.game = id;
-    if (!GAMES[id].teams) for (const p of room.players.values()) p.sittingOut = false;
-    backToWaiting();
+    setTeams(!!GAMES[id].teams);
     addLog(room, `🎴 ${player.name} chose ${GAMES[id].name}`);
+    broadcast(room);
+  });
+
+  function setTeams(on) {
+    room.settings.teams = on;
+    if (!on) for (const p of room.players.values()) p.sittingOut = false;
+    backToWaiting();
+  }
+  socket.on('set-teams', ({ on } = {}) => {
+    if (!isHost()) return fail('Only the host can choose this');
+    if (typeof on !== 'boolean' || on === room.settings.teams) return;
+    if (room.phase === 'playing') return fail('End the game first to change this');
+    setTeams(on);
+    addLog(room, `${player.name} chose ${on ? 'teams' : 'singles'}`);
+    broadcast(room);
+  });
+
+  // Before the first round: say how many rounds you'll win, pick Hukum.
+  socket.on('say-rounds', ({ n } = {}) => {
+    if (!room || !player || !myTurnOk() || room.step !== 'bid') return;
+    if (!Number.isInteger(n) || n < 1 || n > room.count) return fail(`Say a number from 1 to ${room.count}`);
+    sayRounds(room, player, n);
+    broadcast(room);
+  });
+  socket.on('pick-hukum', ({ suit } = {}) => {
+    if (!room || !player || !myTurnOk() || room.step !== 'hukum') return;
+    if (!player.hand.some((c) => c.suit === suit)) return fail('Pick a suit you are holding');
+    pickHukum(room, player, suit);
     broadcast(room);
   });
 
@@ -909,7 +1086,7 @@ io.on('connection', (socket) => {
 
   socket.on('refill-deck', () => {
     if (!isHost()) return fail('Only the host can do that');
-    if (game(room).teams) return fail('This game uses every card, so there is nothing to put back');
+    if (game(room).all) return fail('This game uses every card, so there is nothing to put back');
     if (!room.discard.length) return fail('No played cards to put back yet');
     const n = room.discard.length;
     room.deck.push(...room.discard);
@@ -922,6 +1099,7 @@ io.on('connection', (socket) => {
   socket.on('set-turn', ({ playerId }) => {
     if (!isHost()) return fail('Only the host can set the turn');
     if (room.phase !== 'playing') return;
+    if (room.step !== 'play') return fail('Wait until Hukum is picked');
     if (room.round.played.length) return fail('You can only choose who starts before the first card of a round');
     const idx = room.order.indexOf(playerId);
     if (idx >= 0 && room.players.get(playerId).connected && active(room.players.get(playerId))) {
@@ -937,9 +1115,12 @@ io.on('connection', (socket) => {
     const id = currentTurnId(room);
     const p = room.players.get(id);
     if (!p) return;
-    room.round.done.add(id);
     addLog(room, `${player.name} skipped ${p.name}'s turn`);
-    nextTurn(room);
+    if (room.step !== 'play') autoSetup(room, p);
+    else {
+      room.round.done.add(id);
+      nextTurn(room);
+    }
     broadcast(room);
   });
 
@@ -1025,6 +1206,7 @@ io.on('connection', (socket) => {
   socket.on('draw', () => {
     if (!room || !player) return;
     if (!myTurnOk()) return;
+    if (room.step !== 'play') return fail('Hukum has to be picked first');
     if (room.deck.length === 0) return fail('The deck is empty');
     if (!canDraw(room, player)) {
       const suit = leadSuit(room);
@@ -1037,6 +1219,7 @@ io.on('connection', (socket) => {
   socket.on('play', ({ cardIds }) => {
     if (!room || !player) return;
     if (!myTurnOk()) return;
+    if (room.step !== 'play') return fail('Hukum has to be picked first');
     const id = Array.isArray(cardIds) ? cardIds[0] : cardIds;
     const i = player.hand.findIndex((c) => c.id === id);
     if (i < 0) return;
@@ -1052,6 +1235,7 @@ io.on('connection', (socket) => {
     if (!room || !player || room.phase !== 'playing') return;
     const target = room.players.get(to);
     if (!target || target.id === player.id) return;
+    if (room.step !== 'play') return fail('Hukum has to be picked first');
     if (target.waiting || target.sittingOut) return fail(`${target.name} isn't in this game`);
     const ids = Array.isArray(cardIds) ? cardIds : [cardIds];
     let n = 0;
