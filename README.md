@@ -13,20 +13,22 @@ Play cards online with friends, with voice and video chat.
 
 ## What it does
 
-- **Rooms:** Create a table and share the 5-letter code or the invite link.
-- **The table:** Each played card shows who played it. The opening card is marked OPENING, the card currently winning glows green, and every finished round is stacked as a little pile beside the table — click one to see its cards (who played what, the opening card and the winner).
-- **Guidance:** A hint under the table says what you can do on your turn; cards you're not allowed to play are greyed out.
-- **Game types:** the host picks the game from a list in the toolbar; everyone sees the game's name next to the table code, and "How to play" shows that game's rules. Switching game collects all cards and resets scores. Games so far:
+- **Sitting down:** Start a table and share the invite link. Friends type a name once and sit down; the link's preview in a chat says whose table it is and how many are there.
+- **The table:** A real card table with everyone seated round it. Each played card lies in front of the person who played it, a green edge marks the one currently winning, and a ring round a picture shows whose turn it is.
+- **Playing a card:** Tap (or click) once to select. Double-tap it, or drag it onto the table, to play. Drag it onto a friend to give it to them. Your hand sorts itself, and cards you can't play now are dimmed.
+- **Winning a round:** The winning card glows, the cards sweep to the winner and the next round starts by itself. Finished rounds are listed under the table; tap one to see its cards.
+- **Game types** (the host picks one before dealing):
   - **Default:** follow the opening suit (draw if you can't); highest card of the opening suit wins.
   - **Lowest wins:** same as Default, but the lowest card of the opening suit wins.
-  - **Highest card (any suit):** no need to follow suit, draw any time on your turn; the highest card of any suit wins (first played wins a tie).
-  - **Mendi Coat:** two teams by alternate seats (1, 3, 5… vs 2, 4, 6…), needs an even number of players (host can make someone sit out with 🪑). Deal all cards, play hands like Default, except that the first card played off-suit sets that suit as 👑 Hukum (trump) for the rest of the game, and Hukum beats every other suit. When every card is played, the team that captured the most 10s wins (2–2 is a tie).
+  - **Highest wins:** no need to follow suit, draw any time on your turn; the highest card of any suit wins (first played wins a tie).
+  - **Mendi Coat:** two teams by alternate seats, for an even number of players (tap a player to let them sit out). The first card played off-suit sets **Hukum** (trump) for the rest of the game. The team that captures the most 10s wins (2–2 is a tie).
+
   New games are added in `GAMES` at the top of `server.js`.
-- **Host toolbar (top bar, host only):** icon buttons to deal N cards each or the whole deck, mix the deck, refill it from played cards, skip a stuck player's turn, pick 1–4 packs, and **End game** (asks to confirm, then collects every card including hands into a fresh deck and resets all scores). On seats the host can also reorder players, choose who starts a round, make someone else host or remove a player.
-- **Celebrations & sounds:** when a round ends a winner banner pops with confetti and the cards fly into the played-rounds pile; cards animate as they're dealt and played; sounds for dealing, drawing, selecting a card, cards landing on the table, your turn and wins (🔊 button to mute).
-- **Players:** see only your own cards, sort or drag to rearrange, pass a card to someone, show your hand to everyone.
-- **Voice and video (optional):** Mic and Camera buttons; a level bar shows your mic is picking you up, seats glow green when someone talks, you can pick which microphone to use, and a popup explains how to unblock the camera or mic if the browser blocked it.
-- **Refresh-safe:** If you reload the page or your connection drops, you rejoin with the same cards and keep your turn (you have 20 seconds to come back).
+- **The evening's score:** A game ends by itself when the cards run out. Games won add up until the host ends the evening, which crowns a winner and makes a picture to share.
+- **Menus:** Tap a player's picture to give them a card. The host also finds Make host, Skip this turn, Sit out and Remove there. Tap your own picture to send a reaction. Everything else is behind the ⋯ button: sounds, rules, what happened so far, microphone, your name, and for the host the table's look (green felt, blue felt or wood) and End game.
+- **Slow or missing players:** After 30 seconds that player gets a nudge, and after a minute the host can skip the turn. If the host leaves, or is gone for 30 seconds, the next player becomes host.
+- **Voice and video (optional):** Your picture turns into your video. A popup explains how to unblock the camera or mic if the browser blocked it.
+- **Refresh-safe:** If you reload the page or your connection drops, you rejoin with the same cards. Anyone who arrives mid-game is dealt in on the next one.
 
 ## Run on your computer
 

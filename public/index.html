@@ -2,164 +2,106 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Card Table</title>
+  <!--preview-->
+  <meta name="theme-color" content="#0f1a14" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Space+Grotesk:wght@600;700&display=swap" />
   <link rel="stylesheet" href="style.css" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🂡</text></svg>" />
 </head>
 <body>
-  <!-- Lobby -->
-  <section id="lobby" class="screen">
-    <div class="lobby-card">
-      <h1><span class="suit red">♥</span> Card Table <span class="suit">♠</span></h1>
-      <p class="sub">Play cards with friends online, with voice and video chat.</p>
-      <label>Your name
-        <input id="nameInput" maxlength="20" placeholder="e.g. Sid" autocomplete="nickname" />
-      </label>
-      <button id="createBtn" class="primary big">Create a new table</button>
-      <div class="or"><span>or join a friend</span></div>
-      <div class="row">
-        <input id="codeInput" maxlength="5" placeholder="ROOM CODE" class="code-input" />
-        <button id="joinBtn" class="big">Join</button>
+  <!-- Before you sit down -->
+  <section id="lobby">
+    <form id="lobbyForm" class="lobby-card">
+      <h1 id="lobbyTitle"><span class="red">♥</span> Card Table</h1>
+      <p id="lobbySub" class="sub">Play cards with friends, with voice and video.</p>
+      <label for="nameInput">Your name</label>
+      <input id="nameInput" maxlength="20" placeholder="e.g. Sid" autocomplete="nickname" />
+      <button id="sitBtn" class="gold big" type="submit">Start a new table</button>
+      <p id="lobbyNote" class="note hidden">Microphone and camera start off</p>
+      <p id="lobbyError" class="error" role="alert"></p>
+      <div id="codeRow">
+        <label for="codeInput">Have a table code?</label>
+        <div class="row">
+          <input id="codeInput" maxlength="5" placeholder="ABCDE" autocomplete="off" autocapitalize="characters" />
+          <button id="joinBtn" type="button">Join</button>
+        </div>
       </div>
-      <p id="lobbyError" class="error"></p>
-    </div>
+    </form>
   </section>
 
-  <!-- Game -->
-  <section id="game" class="screen hidden">
-    <header class="topbar">
-      <div class="room">
-        <span class="room-label">Table</span> <strong id="roomCode">-----</strong>
-        <span id="gameChip" class="game-chip" title="Game being played">🎴 Default</span>
-        <button id="copyLinkBtn" class="small" title="Copy invite link">🔗 <span class="lbl">Copy invite link</span></button>
-      </div>
-      <div id="hostBar" class="host-bar hidden">
-        <span class="host-tag" title="Only you (the host) see these controls">👑 Host</span>
-        <button id="newGameBtn" class="hb" title="Start a game: choose the game, packs and deal the cards">🎮<small>New deal</small></button>
-        <button id="refillBtn" class="hb" title="Collect the cards from finished rounds and shuffle them back into the deck">♻️<small>Collect <span id="discardCount">0</span></small></button>
-        <button id="endMatchBtn" class="hb danger" title="End game: collect ALL cards (hands too) into a fresh deck and reset every score">🏁<small>End game</small></button>
-      </div>
-      <div class="media-controls">
-        <button id="sideBtn" class="small" title="Show How to play &amp; Activity">📖</button>
-        <button id="sfxBtn" class="small" title="Game sounds on/off">🔊</button>
-        <button id="micBtn" class="media off" title="Microphone">🎤 <span class="lbl">Mic off</span><span class="level"><i id="micLevel"></i></span></button>
-        <select id="micSelect" class="mic-select hidden" title="Choose microphone"></select>
-        <button id="camBtn" class="media off" title="Camera">📷 <span class="lbl">Camera off</span></button>
-        <button id="leaveBtn" class="small danger" title="Leave the table">🚪 <span class="lbl">Leave</span></button>
+  <!-- At the table -->
+  <section id="game" class="hidden" data-theme="green">
+    <header class="top">
+      <strong id="roomCode" title="Table code"></strong>
+      <button id="inviteBtn" class="pillbtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>Invite</button>
+      <div id="topRight">
+        <div id="mediaBtns">
+          <button id="micBtn" class="icon off" aria-label="Turn microphone on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M19 11a7 7 0 0 1-14 0"/><path d="M12 18v3"/><path class="slash" d="M4 4l16 16"/></svg><i id="micLevel"></i></button>
+          <button id="camBtn" class="icon off" aria-label="Turn camera on"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="13" height="10" rx="2"/><path d="M16 11l5-3v8l-5-3"/><path class="slash" d="M4 3l16 18"/></svg></button>
+        </div>
+        <button id="menuBtn" class="icon" aria-label="More options" aria-haspopup="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg></button>
       </div>
     </header>
+    <button id="soundBanner" class="hidden">🔊 Tap here to hear the other players</button>
 
-    <button id="soundBanner" class="sound-banner hidden">🔊 Sound is paused by your browser. Click here to hear the other players.</button>
-    <main class="layout side-hidden" id="layout">
-      <aside class="players" aria-label="Players">
-        <div id="seats" class="seats"></div>
-      </aside>
-      <div class="center">
-
-        <div class="table-row">
-          <div class="felt">
-            <div id="roundStatus" class="round-status"></div>
-            <div id="teamScore" class="team-score hidden"></div>
-            <div id="turnBanner" class="turn-banner hidden"></div>
-            <div class="piles">
-              <div class="pile">
-                <div id="deckPile" class="card back stack" title="Click to draw a card"></div>
-                <div class="pile-label">Deck · <span id="deckCount">0</span></div>
-                <button id="drawBtn" class="primary">Draw a card</button>
-              </div>
-              <div class="pile trick-wrap">
-                <div id="trick" class="trick"></div>
-                <div id="suitLabel" class="pile-label"></div>
-              </div>
-            </div>
-            <p id="ruleHint" class="rule-hint"></p>
-          </div>
-          <div class="rounds-col">
-            <h3>Played rounds</h3>
-            <div id="roundStacks" class="round-stacks"></div>
-          </div>
-        </div>
-
-        <div class="hand-area">
-          <div class="hand-head">
-            <h3>Your hand · <span id="handCount">0</span></h3>
-            <div class="hand-actions">
-              <button id="playBtn" class="primary" disabled>Play card</button>
-              <select id="giveSelect" disabled><option value="">Pass to…</option></select>
-              <button id="sortBtn">Sort</button>
-              <button id="revealBtn">Show my hand</button>
-            </div>
-          </div>
-          <div id="hand" class="hand"></div>
-          <p class="hint">Tap a card to select it, then press Play card. Drag cards to rearrange.</p>
-        </div>
-      </div>
-
-      <aside class="side">
-        <details class="panel rules" id="rulesPanel">
-          <summary><h3>How to play · <span id="rulesGameName">Default</span></h3></summary>
-          <ol id="rulesList"></ol>
-        </details>
-        <details class="panel" id="activityPanel">
-          <summary><h3>Activity</h3></summary>
-          <div id="activityLog" class="activity-log"></div>
-        </details>
-      </aside>
+    <main id="stage">
+      <div id="table"><div class="cloth"></div></div>
+      <div id="mySpot"></div>
+      <button id="deck" class="hidden"><span class="back"></span><span class="back"></span><small id="deckLabel"></small></button>
+      <div id="hukum" class="hidden"></div>
+      <div id="spots"></div>
+      <div id="seats"></div>
+      <div id="center" aria-live="polite"></div>
+      <div id="board" class="hidden"></div>
+      <div id="fx" aria-hidden="true"></div>
     </main>
+
+    <div id="strip"></div>
+
+    <footer id="bottom">
+      <div id="meSlot"></div>
+      <div id="handBox"><div id="hand" role="group" aria-label="Your cards"></div></div>
+      <div id="phoneMedia"></div>
+    </footer>
     <div id="audioSink" class="hidden"></div>
   </section>
 
+  <div id="pop" class="hidden" role="dialog"></div>
+
+  <div id="sheet" class="modal hidden">
+    <div class="box" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+      <button id="sheetClose" class="close" aria-label="Close">✕</button>
+      <h2 id="sheetTitle"></h2>
+      <div id="sheetBody"></div>
+    </div>
+  </div>
+
+  <div id="ask" class="modal hidden">
+    <div class="box small" role="alertdialog" aria-modal="true" aria-labelledby="askText">
+      <p id="askText"></p>
+      <div class="row"><button id="askNo">Cancel</button><button id="askYes" class="gold"></button></div>
+    </div>
+  </div>
+
   <div id="permHelp" class="modal hidden">
-    <div class="perm-help">
-      <button id="permCloseBtn" class="close" title="Close">✕</button>
-      <p class="perm-title" id="permTitle"></p>
+    <div class="box" role="dialog" aria-modal="true" aria-labelledby="permTitle">
+      <button id="permCloseBtn" class="close" aria-label="Close">✕</button>
+      <h2 id="permTitle"></h2>
       <p>Browsers only show the "Allow" popup once. If it was blocked or closed, here's how to turn it on:</p>
       <ol id="permSteps"></ol>
       <div class="row">
         <button id="permReloadBtn">Reload page</button>
-        <button id="permRetryBtn" class="primary">Try again</button>
+        <button id="permRetryBtn" class="gold">Try again</button>
       </div>
-      <p class="muted">Voice and video are optional. You can keep playing without them.</p>
+      <p class="note">Voice and video are optional. You can keep playing without them.</p>
     </div>
   </div>
 
-  <div id="startModal" class="modal hidden">
-    <div class="start-box">
-      <button id="startCloseBtn" class="close" title="Close">✕</button>
-      <h3>🎮 Start a game</h3>
-      <label>Game
-        <select id="gameSelect" title="Each game has its own rules. Changing it starts a fresh game."></select>
-      </label>
-      <label>Packs of cards
-        <select id="decksSelect">
-          <option value="1">1 pack</option><option value="2">2 packs</option><option value="3">3 packs</option><option value="4">4 packs</option>
-        </select>
-      </label>
-      <p class="muted" id="startDeckInfo"></p>
-      <div class="start-deal">
-        <label>Cards each <input id="dealCount" type="number" min="1" value="7" /></label>
-        <button id="dealBtn" class="primary">🃏 Deal</button>
-      </div>
-      <div class="row">
-        <button id="dealAllBtn">📚 Deal the whole deck</button>
-        <button id="reshuffleBtn" title="Shuffle the cards left in the deck">🔀 Mix deck</button>
-      </div>
-    </div>
-  </div>
-
-  <div id="roundView" class="modal round-view hidden">
-    <div class="round-view-box">
-      <button id="roundViewClose" class="close" title="Close">✕</button>
-      <h3 id="roundViewTitle"></h3>
-      <p id="roundViewSub" class="muted"></p>
-      <div id="roundViewCards" class="round-view-cards"></div>
-    </div>
-  </div>
-
-  <div id="winFx" class="fx hidden"></div>
-
-  <div id="toast" class="toast hidden"></div>
+  <div id="toast" class="hidden" role="status"></div>
 
   <script src="/socket.io/socket.io.js"></script>
   <script src="app.js"></script>
