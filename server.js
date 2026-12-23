@@ -152,19 +152,14 @@ function label(c) {
 // Each game is a small set of rules. A round always works the same way:
 // starting with the leader, each player in seat order plays exactly one card;
 // when everyone has played, the winner scores and starts the next round.
-//   mustFollow: players holding the opening suit must play it
-//   draw: 'noSuit' = may draw only when you can't follow the opening suit
-//         'any'    = may draw on your turn as often as you like
-//   win:  'highLead' = highest card of the opening suit
-//         'lowLead'  = lowest card of the opening suit
-//         'highAny'  = highest card of any suit (first played wins a tie)
+// Players holding the opening suit must follow it, and the highest card of that
+// suit wins. Someone who can't follow may draw while there is a deck.
+//   teams: alternate seats play together and every card is dealt; most 10s wins
+//   hukum: the first off-suit card sets the trump suit for the game
 const GAMES = {
   default: {
     name: 'Default',
     short: 'Default',
-    mustFollow: true,
-    draw: 'noSuit',
-    win: 'highLead',
     rules: [
       'Players take turns in seat order. The round winner starts the next round.',
       'On your turn, play <b>one card</b> to the table. Your turn ends when you play.',
@@ -173,27 +168,11 @@ const GAMES = {
       'When everyone has played, the <b>highest card of the opening suit</b> wins. A is highest, then K, Q, J, 10 … 2. Other suits can\'t win, even an Ace.',
     ],
   },
-  lowest: {
-    name: 'Lowest wins',
-    short: 'Lowest wins',
-    mustFollow: true,
-    draw: 'noSuit',
-    win: 'lowLead',
-    rules: [
-      'Players take turns in seat order. The round winner starts the next round.',
-      'On your turn, play <b>one card</b>. The first card of the round sets the suit.',
-      'If you have that suit, you must play it. If not, you may draw from the deck (as many as you like), then play any card.',
-      'When everyone has played, the <b>lowest card of the opening suit</b> wins. 2 is lowest, A is highest. Other suits can\'t win.',
-    ],
-  },
   mendicot: {
     name: 'Mendi Coat',
     short: 'Mendi Coat',
-    mustFollow: true,
-    draw: 'noSuit',
-    win: 'highLead',
     teams: true,
-    hukum: true, // first off-suit card played sets the trump suit for the game
+    hukum: true,
     rules: [
       'Played in <b>two teams</b> by alternate seats: seats 1, 3, 5… against seats 2, 4, 6…. With four players, partners sit opposite each other. It needs an even number of players; with an odd number the host taps a player and picks <b>Sit out</b>.',
       '<b>All the cards</b> are dealt. If they can\'t be shared equally, a few 2s are left out.',
@@ -202,19 +181,6 @@ const GAMES = {
       'A <b>Hukum</b> card beats every other suit, even an Ace. If several Hukum cards are played, the highest Hukum wins (A high).',
       'Otherwise the <b>highest card of the opening suit</b> wins the hand. The winner takes the cards for their team and starts the next hand.',
       'When all cards are played, the team that captured the <b>most 10s</b> wins: 3 or 4 tens wins, 2 each is a tie.',
-    ],
-  },
-  highest: {
-    name: 'Highest card (any suit)',
-    short: 'Highest wins',
-    mustFollow: false,
-    draw: 'any',
-    win: 'highAny',
-    rules: [
-      'Players take turns in seat order. The round winner starts the next round.',
-      'On your turn you may draw from the deck as many times as you like, then play <b>one card</b>. Any suit is allowed.',
-      'When everyone has played, the <b>highest card</b> wins, whatever its suit. A is highest, then K, Q, J, 10 … 2.',
-      'If two cards tie (e.g. two Kings), the one played first wins.',
     ],
   },
 };
@@ -237,9 +203,8 @@ function winningIndex(room) {
   const v = (i) => RANK_VALUE[room.round.played[i].card.rank];
   let best = -1;
   room.round.played.forEach((p, i) => {
-    if (g.win !== 'highAny' && p.card.suit !== suit) return;
-    if (best < 0) best = i;
-    else if (g.win === 'lowLead' ? v(i) < v(best) : v(i) > v(best)) best = i;
+    if (p.card.suit !== suit) return;
+    if (best < 0 || v(i) > v(best)) best = i;
   });
   return best;
 }
@@ -251,22 +216,18 @@ function winReason(room) {
   if (g.hukum && room.trump && wi >= 0 && room.round.played[wi].card.suit === room.trump && leadSuit(room) !== room.trump) {
     return `highest Hukum ${SUIT_NAME[room.trump]}`;
   }
-  const suit = leadSuit(room);
-  if (g.win === 'highAny') return 'highest card';
-  return `${g.win === 'lowLead' ? 'lowest' : 'highest'} ${SUIT_NAME[suit]}`;
+  return `highest ${SUIT_NAME[leadSuit(room)]}`;
 }
 
 function canDraw(room, p) {
   if (room.deck.length === 0) return false;
   if (p.hand.length === 0) return true;
-  if (game(room).draw === 'any') return true;
   const suit = leadSuit(room);
   if (!suit) return false; // the leader plays from their hand
   return !p.hand.some((c) => c.suit === suit);
 }
 
 function cardAllowed(room, p, card) {
-  if (!game(room).mustFollow) return true;
   const suit = leadSuit(room);
   if (!suit) return true;
   if (card.suit === suit) return true;
@@ -429,7 +390,7 @@ function finishRound(room) {
   if (winner) winner.wins = (winner.wins || 0) + 1;
   room.lastRound = { n: r.n, played: r.played, winnerIdx: wi, winnerName: win.name, suit: leadSuit(room) };
   const reason = winReason(room);
-  room.history.push({ n: r.n, winner: win.name, winnerId: win.playerId, card: label(win.card), played: r.played, winnerIdx: wi, suit: leadSuit(room), reason, suitMatters: game(room).win !== 'highAny', trump: room.trump || null });
+  room.history.push({ n: r.n, winner: win.name, winnerId: win.playerId, card: label(win.card), played: r.played, winnerIdx: wi, suit: leadSuit(room), reason, trump: room.trump || null });
   if (room.history.length > 100) room.history.shift();
   room.discard.push(...r.played.map((x) => x.card));
   addLog(room, `🏆 ${win.name} won round ${r.n} with ${label(win.card)}`);
@@ -443,7 +404,7 @@ function finishRound(room) {
       addLog(room, `🔟 Team ${'AB'[team]} captured ${tens} ten${tens > 1 ? 's' : ''} (now ${room.teamTens[team]})`);
     }
   }
-  io.to(room.code).emit('round-result', { n: r.n, winner: win.name, winnerId: win.playerId, card: label(win.card), played: r.played, winnerIdx: wi, suit: leadSuit(room), reason, suitMatters: game(room).win !== 'highAny', trump: room.trump || null, team: teamsOf(room).get(win.playerId) ?? null });
+  io.to(room.code).emit('round-result', { n: r.n, winner: win.name, winnerId: win.playerId, card: label(win.card), played: r.played, winnerIdx: wi, suit: leadSuit(room), reason, trump: room.trump || null, team: teamsOf(room).get(win.playerId) ?? null });
 
   room.round = freshRound(r.n + 1);
   // The game ends by itself when the cards run out.

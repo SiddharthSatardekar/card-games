@@ -646,7 +646,6 @@ function renderCenter() {
     const has = suit && state.hand.some((x) => x.suit === suit);
     let text = 'Your turn';
     if (!state.hand.length) text = 'You have no cards: tap the deck';
-    else if (state.game.win === 'highAny') text = 'Your turn · highest card wins';
     else if (!suit) text = 'Your turn · you start';
     else if (has) text = `Your turn · follow ${suitText(suit)}`;
     else if (state.game.hukum && !state.trump) text = `No ${SUIT_SYMBOL[suit]} · the suit you play becomes Hukum`;
@@ -763,7 +762,7 @@ const sortedHand = () => state.hand.filter((c) => c.id !== pending?.card.id && !
 
 function cardBlocked(c) {
   const suit = state.round.leadSuit;
-  if (!state.game.mustFollow || state.turnId !== state.you || !suit || c.suit === suit) return false;
+  if (state.turnId !== state.you || !suit || c.suit === suit) return false;
   return state.hand.some((x) => x.suit === suit);
 }
 

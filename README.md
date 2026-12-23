@@ -19,8 +19,6 @@ Play cards online with friends, with voice and video chat.
 - **Winning a round:** The winning card glows, the cards sweep to the winner and the next round starts by itself. Finished rounds are listed under the table; tap one to see its cards.
 - **Game types** (the host picks one before dealing):
   - **Default:** follow the opening suit (draw if you can't); highest card of the opening suit wins.
-  - **Lowest wins:** same as Default, but the lowest card of the opening suit wins.
-  - **Highest wins:** no need to follow suit, draw any time on your turn; the highest card of any suit wins (first played wins a tie).
   - **Mendi Coat:** two teams by alternate seats, for an even number of players (tap a player to let them sit out). The first card played off-suit sets **Hukum** (trump) for the rest of the game. The team that captures the most 10s wins (2–2 is a tie).
 
   New games are added in `GAMES` at the top of `server.js`.
