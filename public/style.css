@@ -550,10 +550,10 @@ details.panel:not([open]) { gap: 0; }
   .layout > .players .seat.has-video .video-box { height: 60px; }
 }
 
-/* Top bar on one line: the host bar is small now */
-@media (min-width: 701px) {
+/* Top bar on one line when there is room: the host bar is small now */
+@media (min-width: 1200px) {
   .topbar, .topbar[class] { grid-template-columns: auto 1fr auto; grid-template-areas: "room host media"; column-gap: 12px; }
-  .topbar > .host-bar { justify-self: center; }
+  .topbar > .host-bar { justify-self: center; flex-wrap: nowrap; }
 }
 @media (max-width: 700px) {
   .topbar > .host-bar { overflow-x: visible; }
@@ -607,18 +607,22 @@ details.panel:not([open]) { gap: 0; }
   .piles { padding-left: 2px; padding-right: 2px; }
 }
 
-/* ===== Your hand in a column on the right of the table (wider screens) =====
+/* ===== Your hand in a column on the right of the table (tablets and laptops) =====
    Cards wrap into rows there instead of squeezing into one line. */
-@media (min-width: 901px) {
+@media (min-width: 700px) {
   .layout, .layout.side-hidden {
-    grid-template-columns: minmax(0, 1fr) 360px 300px;
+    grid-template-columns: minmax(0, 1fr) clamp(230px, 28vw, 360px) 300px;
     grid-template-rows: auto minmax(0, 1fr);
     grid-template-areas: "players players side" "table hand side";
   }
-  .layout.side-hidden { grid-template-columns: minmax(0, 1fr) 360px; grid-template-areas: "players players" "table hand"; }
+  .layout.side-hidden { grid-template-columns: minmax(0, 1fr) clamp(230px, 28vw, 360px); grid-template-areas: "players players" "table hand"; }
   .center > .hand-area { display: flex; flex-direction: column; min-height: 0; padding: 10px; }
   .hand-area .hand-head { flex-direction: column; align-items: stretch; }
   .hand-area .hand-actions { display: grid; grid-template-columns: 1fr 1fr; }
   .hand-area .hand { flex: 1; min-height: 0; overflow-y: auto; flex-wrap: wrap; align-content: flex-start; gap: 6px 4px; padding: 20px 2px 6px; }
   .hand-area .hand .card + .card { margin-left: 0; }
+}
+/* Tablets: the How to play panel floats over the page, so it takes no column */
+@media (min-width: 700px) and (max-width: 900px) {
+  .layout:not(.side-hidden) { grid-template-columns: minmax(0, 1fr) clamp(230px, 28vw, 360px); grid-template-areas: "players players" "table hand"; }
 }
