@@ -572,3 +572,53 @@ details.panel:not([open]) { gap: 0; }
 .start-deal button { flex: 1; padding: 10px; }
 .start-box .row { display: flex; gap: 8px; }
 .start-box .row button { flex: 1; }
+
+/* ===== Fixed-height profile row =====
+   The row never grows when cameras turn on, so the table keeps its size.
+   With a camera on, the video fills the profile card behind the name. */
+.layout > .players { height: 112px; }
+.layout > .players .seats { height: 100%; align-items: stretch; }
+.layout > .players .seat { height: 100%; overflow: hidden; }
+.layout > .players .seat.has-video { flex-basis: 160px; display: flex; flex-direction: column; justify-content: flex-end; }
+.layout > .players .seat.has-video .video-box { position: absolute; inset: 0; height: auto !important; aspect-ratio: auto; }
+.layout > .players .seat.has-video > :not(.video-box) { position: relative; z-index: 1; }
+.layout > .players .seat.has-video .info { background: linear-gradient(transparent, rgba(0,0,0,.75)); }
+.layout > .players .seat.has-video .host-tools { order: -1; margin-bottom: auto; padding-top: 30px; }
+.layout > .players .seat .revealed { flex-wrap: nowrap; overflow-x: auto; }
+@media (max-width: 900px) {
+  .layout > .players { height: 86px; }
+  .layout > .players .seat.has-video { flex-basis: 110px; }
+  .layout > .players .seat.has-video .host-tools { padding-top: 22px; }
+}
+
+/* ===== Table: played cards on the left, deck on the right;
+   the Played rounds (win) board runs along the bottom of the table ===== */
+.table-row { flex-direction: column; gap: 8px; }
+.table-row .felt { flex: 1; }
+.rounds-col { width: auto; flex: none; flex-direction: row; align-items: center; gap: 10px; padding: 6px 10px; }
+.rounds-col h3 { white-space: nowrap; }
+.round-stacks { flex-direction: row; overflow-x: auto; overflow-y: hidden; max-height: none; flex: 1; padding: 2px; }
+.piles { justify-content: space-between; flex-wrap: nowrap; padding-left: 10px; padding-right: 10px; }
+.piles > .trick-wrap { order: -1; flex: 1; min-width: 0; align-items: flex-start; }
+.piles > .trick-wrap .trick { justify-content: flex-start; }
+.piles > .pile:first-child { flex: none; }
+@media (max-width: 900px) {
+  .rounds-col h3 { display: none; }
+  .piles { padding-left: 2px; padding-right: 2px; }
+}
+
+/* ===== Your hand in a column on the right of the table (wider screens) =====
+   Cards wrap into rows there instead of squeezing into one line. */
+@media (min-width: 901px) {
+  .layout, .layout.side-hidden {
+    grid-template-columns: minmax(0, 1fr) 360px 300px;
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: "players players side" "table hand side";
+  }
+  .layout.side-hidden { grid-template-columns: minmax(0, 1fr) 360px; grid-template-areas: "players players" "table hand"; }
+  .center > .hand-area { display: flex; flex-direction: column; min-height: 0; padding: 10px; }
+  .hand-area .hand-head { flex-direction: column; align-items: stretch; }
+  .hand-area .hand-actions { display: grid; grid-template-columns: 1fr 1fr; }
+  .hand-area .hand { flex: 1; min-height: 0; overflow-y: auto; flex-wrap: wrap; align-content: flex-start; gap: 6px 4px; padding: 20px 2px 6px; }
+  .hand-area .hand .card + .card { margin-left: 0; }
+}
