@@ -21,7 +21,7 @@ Play cards online with friends, with voice and video chat.
   - **Default:** follow the opening suit (draw if you can't); highest card of the opening suit wins. Most rounds wins.
   - **Mendi Coat:** every card is dealt. The first card played off-suit sets **Hukum** (trump) for the rest of the game. Whoever captures the most 10s wins.
   - **Rang:** one player sees 5 cards and picks Hukum, then the rest are dealt. The first to win more than half of the rounds wins.
-  - **Spades:** everyone sees 5 cards and says how many rounds they'll win; the highest number picks Hukum. Reaching your number scores 10 a round plus 1 for each extra, missing it loses 10 a round.
+  - **Spades:** deals of 5, 6, 7, 6, 5… cards, one round per card. In turn everyone says how many rounds they'll win; the numbers may not add up to the number of cards, so the last player can't say the one that would. The host says first, then the next player in each new deal. The highest number picks Hukum. Exactly your number scores 10 a round (5 for a correct 0); otherwise you lose 2 for each round you're away from it, except that after saying 0 you get 1 for each round won. Points add up until the host finishes the game.
 
   New games are added in `GAMES` at the top of `server.js`.
 - **The evening's score:** A game ends by itself when the cards run out. Games won add up until the host ends the evening, which crowns a winner and makes a picture to share.

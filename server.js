@@ -162,6 +162,8 @@ function label(c) {
 //   hukum: how the trump suit is set: 'offsuit' by the first off-suit card,
 //          'pick' by one player who has seen their first cards
 //   bid: everyone first says how many rounds they will win; the highest picks Hukum
+//   deals: cards each, deal after deal, over and over. Points add up from deal to
+//          deal until the host finishes the game. Cards not dealt are left out.
 //   half: the game is over once someone has won more than half of the rounds
 const GAMES = {
   default: {
@@ -212,19 +214,21 @@ const GAMES = {
   spades: {
     name: 'Spades',
     short: 'Spades',
-    teams: true,
-    all: true,
     goal: 'point',
     hukum: 'pick',
     bid: true,
+    deals: [5, 6, 7, 6],
     rules: [
-      'Everyone first gets <b>5 cards</b> and says, in turn, <b>how many rounds they will win</b>.',
-      'Whoever says the <b>highest number</b> picks <b>Hukum</b> (trump) from the suits in their 5 cards. If two say the same, the first one picks.',
-      'Then <b>all the other cards</b> are dealt, and the player who picked Hukum starts.',
+      'The first deal is <b>5 cards</b> each, then 6, then 7, then 6, 5, 6, 7 and so on. The number of cards is also the number of rounds.',
+      'Look at your cards. In turn, everyone says <b>how many rounds they will win</b>, from 0 up to the number of cards. The host says first in the first deal, then the next player in the next deal, and so on.',
+      'All the numbers added together <b>can\'t equal the number of cards</b>. So the last player can\'t say the number that would make them equal.',
+      'Whoever says the <b>highest number</b> picks <b>Hukum</b> (trump) from their cards and starts. If two say the same, the first one picks.',
       'Play <b>one card</b> each. The first card sets the suit and you must follow it if you can. If you can\'t, play any card.',
       'The <b>highest Hukum</b> wins the round. With no Hukum on the table, the highest card of the opening suit wins (A high).',
-      'Win as many rounds as you said: <b>10 points for each round you said</b>, and 1 for every extra round. Win fewer and you <b>lose</b> 10 for each round you said. Most points wins.',
-      'In teams, partners\' numbers and rounds are added together.',
+      'Win <b>exactly</b> what you said: <b>10 points for each round</b>. Say 2, win 2 = 20.',
+      'Win more or fewer: <b>lose 2 points for each round</b> you are away from your number. Say 2, win 1 = −2. Say 2, win 4 = −4.',
+      'Say <b>0</b> and win none: <b>5 points</b>. Say 0 and win some: 1 point for each, so 0 never loses points.',
+      'Points add up from deal to deal until the host finishes the game. <b>Most points</b> wins; in teams, partners\' points are added together.',
     ],
   },
 };
@@ -322,8 +326,9 @@ function createRoom() {
     step: 'play', // while playing: 'bid' -> 'hukum' -> 'play'
     count: 0, // cards each once all are dealt, so also the number of rounds
     bidOrder: [],
-    teamWins: [0, 0], // rounds, bids and 10s of team A and team B
-    teamBids: [0, 0],
+    dealNo: 0, // deals finished in this game, where a game has several
+    firstId: null, // who said their number first in the latest deal
+    teamWins: [0, 0], // rounds and 10s of team A and team B
     teamTens: [0, 0],
     teamTenCards: [[], []],
     trump: null, // Hukum suit
@@ -460,10 +465,28 @@ function nextSetup(room) {
   room.turnIndex = top ? room.order.indexOf(top.id) : Math.max(0, seatAfter(() => true));
 }
 
+// The numbers said may not add up to the number of rounds, so there is one number
+// the last player can't say. Returns it, or null when any number is fine.
+const saidSoFar = (room) => [...room.players.values()].reduce((n, p) => n + (p.bid || 0), 0);
+function blockedNumber(room, p) {
+  if (room.step !== 'bid') return null;
+  if (connectedOrder(room).some((id) => id !== p.id && room.players.get(id).bid === null)) return null;
+  const left = room.count - saidSoFar(room);
+  return left >= 0 ? left : null;
+}
+
+// Cards each in the next deal, and who says their number first: the host in the
+// first deal, then the next seat every time.
+const dealSize = (room) => game(room).deals[room.dealNo % game(room).deals.length];
+function firstToSay(room) {
+  const from = room.firstId ? room.order.indexOf(room.firstId) + 1 : room.order.indexOf(room.hostId);
+  const turns = room.order.map((_, k) => room.order[(Math.max(0, from) + k) % room.order.length]);
+  return turns.find((id) => active(room.players.get(id))) || null;
+}
+
 function sayRounds(room, p, n) {
   p.bid = n;
   room.bidOrder.push(p.id);
-  if (p.team === 0 || p.team === 1) room.teamBids[p.team] += n;
   addLog(room, `${p.name} says ${n} round${n === 1 ? '' : 's'}`);
   nextTurn(room);
 }
@@ -492,8 +515,9 @@ function bestSuit(p) {
 }
 
 // Out of time, or skipped by the host, before the first round.
+const autoNumber = (room, p) => (blockedNumber(room, p) === 1 ? 0 : 1);
 function autoSetup(room, p) {
-  if (room.step === 'bid') sayRounds(room, p, 1);
+  if (room.step === 'bid') sayRounds(room, p, autoNumber(room, p));
   else pickHukum(room, p, bestSuit(p));
 }
 
@@ -524,6 +548,8 @@ function finishRound(room) {
 
   room.round = freshRound(r.n + 1);
   if (game(room).half && (team === undefined ? winner?.wins || 0 : room.teamWins[team]) > room.count / 2) return finishGame(room);
+  // After a skipped turn someone has a card too many: it isn't played.
+  if (game(room).deals && r.n >= room.count) return finishGame(room);
   // The game ends by itself when the cards run out.
   const inGame = connectedOrder(room);
   if (inGame.length && inGame.every((id) => !room.players.get(id).hand.length)) return finishGame(room);
@@ -537,29 +563,29 @@ function finishRound(room) {
 }
 
 // Work out who won, add it to tonight's score and show everyone the scoreboard.
-const points = (bid, wins) => (wins >= bid ? bid * 10 + (wins - bid) : -bid * 10);
 function finishGame(room) {
   const g = game(room);
+  if (g.deals) return finishDeal(room);
   const all = room.order.map((id) => room.players.get(id));
   const dealt = all.filter((p) => !p.waiting && !p.sittingOut);
-  const total = (tens, bid, wins) => (g.goal === 'ten' ? tens || 0 : g.goal === 'point' ? points(bid || 0, wins || 0) : wins || 0);
+  const total = (tens, wins) => (g.goal === 'ten' ? tens || 0 : wins || 0);
   let winners;
   let teams = null;
   if (room.settings.teams) {
-    const [a, b] = [0, 1].map((t) => total(room.teamTens[t], room.teamBids[t], room.teamWins[t]));
+    const [a, b] = [0, 1].map((t) => total(room.teamTens[t], room.teamWins[t]));
     const winner = a > b ? 0 : b > a ? 1 : -1;
-    teams = { totals: [a, b], bids: room.teamBids, wins: room.teamWins, winner };
+    teams = { totals: [a, b], winner };
     winners = dealt.filter((p) => p.team === winner);
   } else {
     // equal 10s are decided by rounds won
-    const rank = (p) => total(p.tens, p.bid, p.wins) + (g.goal === 'ten' ? (p.wins || 0) / 1000 : 0);
+    const rank = (p) => total(p.tens, p.wins) + (g.goal === 'ten' ? (p.wins || 0) / 1000 : 0);
     const top = Math.max(...dealt.map(rank));
     winners = dealt.some((p) => p.wins) ? dealt.filter((p) => rank(p) === top) : [];
   }
   room.gameNo += 1;
   for (const p of winners) p.tonight = (p.tonight || 0) + 1;
   // null: wasn't in this game
-  const score = (p) => (!dealt.includes(p) ? null : teams ? teams.totals[p.team] ?? 0 : total(p.tens, p.bid, p.wins));
+  const score = (p) => (!dealt.includes(p) ? null : teams ? teams.totals[p.team] ?? 0 : total(p.tens, p.wins));
   room.result = {
     no: room.gameNo,
     game: g.name,
@@ -567,15 +593,76 @@ function finishGame(room) {
     winners: winners.map((p) => p.id),
     teams,
     rows: all
-      .map((p) => ({ id: p.id, name: p.name, score: score(p), bid: p.bid ?? null, wins: p.wins || 0, team: teams ? p.team ?? null : null, tonight: p.tonight || 0 }))
+      .map((p) => ({ id: p.id, name: p.name, score: score(p), team: teams ? p.team ?? null : null, tonight: p.tonight || 0 }))
       .sort((x, y) => (y.score ?? -1e9) - (x.score ?? -1e9) || winners.some((p) => p.id === y.id) - winners.some((p) => p.id === x.id) || y.tonight - x.tonight),
   };
   const names = winners.map((p) => p.name).join(' + ');
   addLog(room, !names ? `Game ${room.gameNo} is a tie` : `🏆 ${names} won game ${room.gameNo}`);
   room.phase = 'over';
-  const { teamTenCards, teamWins, teamBids } = room; // still shown while the last round is swept up
+  const { teamTenCards, teamWins } = room; // still shown while the last round is swept up
   collectAll(room);
-  Object.assign(room, { teamTenCards, teamWins, teamBids });
+  Object.assign(room, { teamTenCards, teamWins });
+}
+
+// ---------- Games of several deals (Spades) ----------
+// Exactly the number said: 10 a round, or 5 for a correct 0. Otherwise 2 less for
+// every round away from it, except that 0 never loses points.
+function points(bid, wins) {
+  if (bid === null) return 0; // was away and never said a number
+  if (wins === bid) return bid ? bid * 10 : 5;
+  return bid ? -2 * Math.abs(wins - bid) : wins;
+}
+
+function finishDeal(room) {
+  for (const p of room.players.values()) {
+    if (p.waiting || p.sittingOut) p.dealPoints = null;
+    else {
+      p.dealPoints = points(p.bid, p.wins || 0);
+      p.points = (p.points || 0) + p.dealPoints;
+      addLog(room, `${p.name} said ${p.bid ?? 'nothing'}, won ${p.wins || 0}: ${p.dealPoints} points, ${p.points} in all`);
+    }
+  }
+  room.dealNo += 1;
+  showStandings(room, true);
+}
+
+// The host is done with this game: whoever has the most points wins it.
+function finishMatch(room) {
+  room.gameNo += 1;
+  showStandings(room, false);
+  const names = room.result.winners.map((id) => room.players.get(id).name).join(' + ');
+  addLog(room, !names ? `Game ${room.gameNo} is a tie` : `🏆 ${names} won game ${room.gameNo}`);
+}
+
+// more: another deal follows, so this shows who leads rather than who won.
+function showStandings(room, more) {
+  const all = room.order.map((id) => room.players.get(id));
+  const scored = all.filter((p) => Number.isInteger(p.points)); // played at least one deal
+  let teams = null;
+  let winners;
+  if (room.settings.teams) {
+    const [a, b] = [0, 1].map((t) => scored.filter((p) => p.team === t).reduce((n, p) => n + p.points, 0));
+    teams = { totals: [a, b], winner: a > b ? 0 : b > a ? 1 : -1 };
+    winners = scored.filter((p) => p.team === teams.winner);
+  } else {
+    const top = Math.max(...scored.map((p) => p.points));
+    winners = scored.filter((p) => p.points === top);
+  }
+  if (!more) for (const p of winners) p.tonight = (p.tonight || 0) + 1;
+  room.result = {
+    no: room.gameNo,
+    game: game(room).name,
+    goal: 'point',
+    more,
+    deal: room.dealNo,
+    winners: winners.map((p) => p.id),
+    teams,
+    rows: all
+      .map((p) => ({ id: p.id, name: p.name, score: p.points ?? null, deal: p.dealPoints ?? null, bid: p.bid ?? null, wins: p.wins || 0, team: teams ? p.team ?? null : null, tonight: p.tonight || 0 }))
+      .sort((x, y) => (y.score ?? -1e9) - (x.score ?? -1e9) || y.tonight - x.tonight),
+  };
+  room.phase = 'over';
+  collectAll(room);
 }
 
 // After someone disconnects or reconnects: if the round was waiting only on
@@ -606,6 +693,9 @@ function publicState(room, viewerId) {
     game: { id: room.settings.game, ...game(room), teams: room.settings.teams },
     step: room.step,
     count: room.count,
+    said: saidSoFar(room),
+    blocked: me && playing && currentTurnId(room) === me.id ? blockedNumber(room, me) : null,
+    nextDeal: game(room).deals && !playing ? { cards: dealSize(room), firstId: firstToSay(room) } : null,
     games: GAME_LIST,
     deckCount: room.deck.length,
     discardCount: room.discard.length,
@@ -618,7 +708,6 @@ function publicState(room, viewerId) {
     },
     lastRound: room.lastRound,
     teamWins: room.teamWins,
-    teamBids: room.teamBids,
     teamTenCards: room.teamTenCards,
     trump: game(room).hukum ? room.trump : null,
     canDraw: me && playing ? currentTurnId(room) === me.id && canDraw(room, me) : false,
@@ -637,6 +726,7 @@ function publicState(room, viewerId) {
         wins: p.wins || 0,
         tens: p.tens || 0,
         bid: p.bid ?? null,
+        points: p.points ?? null,
         tonight: p.tonight || 0,
         sittingOut: !!p.sittingOut,
         waiting: !!p.waiting,
@@ -663,7 +753,7 @@ function armTurnTimer(room) {
     if (!p) return;
     const card = p.hand.filter((c) => cardAllowed(room, p, c)).sort((a, b) => RANK_VALUE[a.rank] - RANK_VALUE[b.rank])[0];
     addLog(room, `⏱ ${p.name} ran out of time`);
-    io.to(room.code).emit('time-up', { playerId: p.id, name: p.name });
+    io.to(room.code).emit('time-up', { playerId: p.id, name: p.name, said: room.step === 'bid' ? autoNumber(room, p) : null });
     if (room.step !== 'play') autoSetup(room, p);
     else if (card) playCard(room, p, card);
     else {
@@ -707,12 +797,14 @@ function botRounds(room, p) {
   const high = p.hand.reduce((n, c) => n + ({ A: 1, K: 0.7, Q: 0.4, J: 0.2 }[c.rank] || 0), 0);
   const longest = Math.max(...SUITS.map((s) => p.hand.filter((c) => c.suit === s).length));
   const guess = high * Math.min(2, 4 / players) + ((room.count - p.hand.length) / players) * 0.85 + Math.max(0, longest - 2) * 0.5;
-  return Math.min(room.count, Math.max(1, Math.round(guess)));
+  const n = Math.min(room.count, Math.max(0, Math.round(guess)));
+  if (n !== blockedNumber(room, p)) return n;
+  return n === 0 || (guess > n && n < room.count) ? n + 1 : n - 1; // the nearest number that's allowed
 }
 
 function botCard(room, p) {
   const { teams } = room.settings;
-  const { all, goal } = game(room);
+  const { all, goal, deals } = game(room);
   const tens = goal === 'ten';
   const { played } = room.round;
   const { trump } = room;
@@ -724,8 +816,10 @@ function botCard(room, p) {
   const cheapest = hand[0];
   const count = (suit) => p.hand.filter((c) => c.suit === suit).length;
   const lead = leadSuit(room);
+  const enough = deals && p.bid !== null && p.wins >= p.bid; // has its number: try not to win more
 
   if (!lead) {
+    if (enough) return cheapest;
     const strong = hand.filter((c) => !(tens && c.rank === '10') && c.suit !== trump).sort((a, b) => v(b) - v(a) || count(b.suit) - count(a.suit));
     return strong[0] && (!all || v(strong[0]) >= 13) ? strong[0] : cheapest;
   }
@@ -739,9 +833,14 @@ function botCard(room, p) {
     if (c.suit === best.suit) return v(c) > v(best);
     return !!trump && c.suit === trump;
   });
+  if (enough) {
+    const safe = hand.filter((c) => !beats.includes(c));
+    if (safe.length) return safe.at(-1);
+    return last ? beats.at(-1) : beats[0];
+  }
   const ten = tens && hand.find((c) => c.rank === '10' && (!trump || c.suit !== trump));
 
-  if (teams && room.players.get(winning.playerId)?.team === p.team) {
+  if (teams && !deals && room.players.get(winning.playerId)?.team === p.team) {
     // Partner is winning: hand over a 10 if that looks safe, otherwise save cards.
     return ten && (last || v(best) === 14) ? ten : cheapest;
   }
@@ -826,15 +925,14 @@ function broadcast(room) {
   }
 }
 
-function collectAll(room) {
-  room.deck = shuffle(buildDeck(room.settings.decks));
+function collectAll(room, packs = room.settings.decks) {
+  room.deck = shuffle(buildDeck(packs));
   room.discard = [];
   room.round = freshRound(room.round.n);
   room.lastRound = null;
   room.step = 'play';
   room.bidOrder = [];
   room.teamWins = [0, 0];
-  room.teamBids = [0, 0];
   room.teamTens = [0, 0];
   room.teamTenCards = [[], []];
   room.trump = null;
@@ -921,7 +1019,9 @@ io.on('connection', (socket) => {
     if (teams && seats.length % 2) {
       return fail(`Teams need an even number of players (${seats.length} now). Add a computer player, choose Singles, or tap someone's picture and pick Sit out.`);
     }
-    collectAll(room);
+    if (g.deals && !(room.phase === 'over' && room.result?.more)) resetPoints(); // a new game, not the next deal
+    // enough packs for the biggest deal, however many are playing
+    collectAll(room, g.deals ? Math.max(room.settings.decks, Math.ceil((seats.length * Math.max(...g.deals)) / 52)) : undefined);
     if (g.all) {
       // everyone needs the same number of cards: leave out a few of the lowest if necessary
       for (let extra = room.deck.length % seats.length; extra > 0; extra--) {
@@ -930,7 +1030,7 @@ io.on('connection', (socket) => {
       }
     }
     const most = Math.floor(room.deck.length / seats.length);
-    const count = g.all || !room.settings.cards ? most : Math.min(room.settings.cards, most);
+    const count = g.deals ? dealSize(room) : g.all || !room.settings.cards ? most : Math.min(room.settings.cards, most);
     for (const p of room.players.values()) {
       p.wins = 0;
       p.tens = 0;
@@ -940,14 +1040,16 @@ io.on('connection', (socket) => {
     }
     room.count = count;
     room.step = g.bid ? 'bid' : g.hukum === 'pick' ? 'hukum' : 'play';
-    dealUpTo(room, room.step === 'play' ? count : Math.min(FIRST_CARDS, count));
+    dealUpTo(room, room.step === 'play' || g.deals ? count : Math.min(FIRST_CARDS, count));
+    if (g.deals) room.deck = []; // the rest is left out: nobody draws
     room.history = [];
     room.round = freshRound(1);
     room.result = null;
     room.evening = null;
     room.phase = 'playing';
+    if (g.deals) room.firstId = firstToSay(room);
     // where Hukum is picked, a different player goes first each game
-    room.turnIndex = room.step === 'play' ? firstSeatIndex(room) : room.order.indexOf(seats[room.gameNo % seats.length]);
+    room.turnIndex = g.deals ? room.order.indexOf(room.firstId) : room.step === 'play' ? firstSeatIndex(room) : room.order.indexOf(seats[room.gameNo % seats.length]);
     room.turnKey = '';
     addLog(room, `${player.name} dealt ${count} card${count > 1 ? 's' : ''} to each of ${seats.length} players (${g.name}, ${teams ? 'teams' : 'singles'})`);
     broadcast(room);
@@ -958,12 +1060,36 @@ io.on('connection', (socket) => {
     if (!isHost()) return fail('Only the host can end the game');
     if (room.phase !== 'playing') return;
     addLog(room, `🏁 ${player.name} ended the game`);
-    if (room.history.length) finishGame(room);
-    else backToWaiting();
+    stopEarly();
     broadcast(room);
   });
 
+  // What was already played counts. A deal that isn't finished doesn't.
+  function stopEarly() {
+    if (game(room).deals ? !room.dealNo : !room.history.length) backToWaiting();
+    else if (game(room).deals) finishMatch(room);
+    else finishGame(room);
+  }
+
+  // Between two deals: no more deals, show who won.
+  socket.on('finish-match', () => {
+    if (!isHost()) return fail('Only the host can finish the game');
+    if (room.phase !== 'over' || !room.result?.more) return;
+    finishMatch(room);
+    broadcast(room);
+  });
+
+  function resetPoints() {
+    room.dealNo = 0;
+    room.firstId = null;
+    for (const p of room.players.values()) {
+      p.points = null;
+      p.dealPoints = null;
+    }
+  }
+
   function backToWaiting() {
+    resetPoints();
     room.phase = 'waiting';
     room.result = null;
     room.evening = null;
@@ -989,6 +1115,7 @@ io.on('connection', (socket) => {
   socket.on('end-evening', () => {
     if (!isHost()) return fail('Only the host can end the evening');
     if (room.phase !== 'over') return;
+    if (room.result.more) finishMatch(room);
     const rows = room.order
       .map((id) => room.players.get(id))
       .map((p) => ({ id: p.id, name: p.name, tonight: p.tonight || 0 }))
@@ -1066,7 +1193,8 @@ io.on('connection', (socket) => {
   // Before the first round: say how many rounds you'll win, pick Hukum.
   socket.on('say-rounds', ({ n } = {}) => {
     if (!room || !player || !myTurnOk() || room.step !== 'bid') return;
-    if (!Number.isInteger(n) || n < 1 || n > room.count) return fail(`Say a number from 1 to ${room.count}`);
+    if (!Number.isInteger(n) || n < 0 || n > room.count) return fail(`Say a number from 0 to ${room.count}`);
+    if (n === blockedNumber(room, player)) return fail(`You can’t say ${n}: all the numbers together would be exactly ${room.count}`);
     sayRounds(room, player, n);
     broadcast(room);
   });
@@ -1086,7 +1214,7 @@ io.on('connection', (socket) => {
 
   socket.on('refill-deck', () => {
     if (!isHost()) return fail('Only the host can do that');
-    if (game(room).all) return fail('This game uses every card, so there is nothing to put back');
+    if (game(room).all || game(room).deals) return fail('Played cards stay out in this game');
     if (!room.discard.length) return fail('No played cards to put back yet');
     const n = room.discard.length;
     room.deck.push(...room.discard);
@@ -1157,7 +1285,8 @@ io.on('connection', (socket) => {
     if (!room.players.has(p.id)) return;
     const turnId = currentTurnId(room);
     const oldIdx = room.turnIndex;
-    room.deck.unshift(...p.hand); // cards go to the bottom of the deck
+    if (!game(room).deals) room.deck.unshift(...p.hand); // cards go to the bottom of the deck
+    if (room.firstId === p.id) room.firstId = room.order.at(room.order.indexOf(p.id) - 1); // the seat after them is next
     room.players.delete(p.id);
     room.order = room.order.filter((id) => id !== p.id);
     room.round.done.delete(p.id);
@@ -1174,8 +1303,7 @@ io.on('connection', (socket) => {
     // one player can't play on alone
     const left = room.order.filter((id) => !room.players.get(id).waiting && !room.players.get(id).sittingOut);
     if (room.phase === 'playing' && left.length < 2) {
-      if (room.history.length) finishGame(room);
-      else backToWaiting();
+      stopEarly();
     }
   }
 

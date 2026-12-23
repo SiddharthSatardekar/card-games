@@ -29,7 +29,8 @@ const isRed = (suit) => suit === 'H' || suit === 'D';
 const cardName = (c) => `${RANK_WORD[c.rank] || c.rank} of ${SUIT_WORD[c.suit]}`;
 const cardShort = (c) => `${c.rank}${SUIT_SYMBOL[c.suit]}`;
 const suitText = (s) => `${SUIT_SYMBOL[s]} ${SUIT_WORD[s]}`;
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const minus = (n) => (n < 0 ? `−${-n}` : `${n}`); // a real minus sign
+const plural = (n, word) => `${minus(n)} ${word}${Math.abs(n) === 1 ? '' : 's'}`;
 
 function cardEl(c) {
   const el = document.createElement('div');
@@ -210,7 +211,7 @@ let handRows = 1; // tallest hand this game; keeps the table from resizing
 let pending = null; // my card, shown on the table before the server confirms it
 let turnStart = 0;
 let nudged = false;
-let sayN = 3; // the number I'm about to say in Spades
+let sayN = 1; // the number I'm about to say in Spades
 const settingUp = () => state.phase === 'playing' && state.step !== 'play'; // before Hukum is picked
 
 socket.on('state', (s) => {
@@ -236,7 +237,7 @@ socket.on('state', (s) => {
       if (s.turnId === s.you && !hold) setTimeout(() => Sfx.play('turn'), 350);
     }
     if (s.phase !== prev.phase) closePop();
-    if (s.phase === 'over' && prev.phase === 'playing' && !hold) showResult();
+    if (s.phase === 'over' && (prev.phase === 'playing' || (prev.result?.more && !s.result.more)) && !hold) showResult();
   }
   render(!!prev);
 });
@@ -250,9 +251,9 @@ socket.on('hukum-set', ({ suit, by }) => {
   }, 2300);
 });
 
-socket.on('time-up', ({ playerId, name }) => {
+socket.on('time-up', ({ playerId, name, said }) => {
   if (pending && playerId === state?.you) cancelPending();
-  const did = { bid: 'you said 1 round', hukum: 'Hukum was picked for you' }[state?.step] || 'your lowest card was played';
+  const did = { bid: `you said ${plural(said ?? 1, 'round')}`, hukum: 'Hukum was picked for you' }[state?.step] || 'your lowest card was played';
   toast(playerId === state?.you ? `Time’s up: ${did}` : `${name} ran out of time`, 'info');
 });
 
@@ -321,6 +322,7 @@ function endHold(quiet) {
 function showResult() {
   const r = state.result;
   if (!r) return;
+  if (r.more) return Sfx.play('win'); // only the end of a deal
   Sfx.play(r.winners.length ? 'match' : 'deal');
   if (r.winners.length) confettiBurst(r.winners.includes(state.you) ? 110 : 55);
 }
@@ -519,8 +521,10 @@ function seatText(p) {
   // singles: everyone keeps their own 10s
   const now = hold && hold.step !== 'done' && hold.winnerId === p.id ? hold.played.filter((x) => x.card.rank === '10').length : 0;
   const tens = state.game.goal === 'ten' && !state.game.teams && p.tens - now > 0 ? plural(p.tens - now, 'ten') : '';
-  if (p.id === state.you) return tens;
-  return [plural(p.cardCount, 'card') + (p.revealed ? ' 👁' : ''), tens].filter(Boolean).join(' · ');
+  // everyone always holds the same number of cards in these games, so show points
+  const pts = state.game.deals && !state.game.teams && p.points !== null ? `${plural(p.points, 'point')}` : '';
+  if (p.id === state.you) return tens || pts;
+  return [(pts || plural(p.cardCount, 'card')) + (p.revealed ? ' 👁' : ''), tens].filter(Boolean).join(' · ');
 }
 
 // Once a second: the turn clock, if the host set one. The last ten seconds count
@@ -625,7 +629,10 @@ $('deck').onclick = (e) => {
 
 // ---------- The middle: waiting room, whose turn, round winner ----------
 const readyPlayers = () => state.players.filter((p) => p.connected && !p.sittingOut);
+// Games that deal 5, 6, 7… use as many packs as the biggest deal needs.
+const packs = () => Math.max(state.settings.decks, state.game.deals ? Math.ceil((readyPlayers().length * Math.max(...state.game.deals)) / 52) : 1);
 function cardsEach() {
+  if (state.nextDeal) return state.nextDeal.cards;
   const most = Math.floor((52 * state.settings.decks) / Math.max(1, readyPlayers().length));
   return state.game.all || !state.settings.cards ? most : Math.min(state.settings.cards, most);
 }
@@ -667,6 +674,13 @@ function renderCenter() {
   return setHTML(c, `<div class="pill wrap">${escapeHtml(text)}</div>${skip}`);
 }
 
+// The next number up (by 1) or down (by -1) that I may say, or null.
+function nextSay(by) {
+  let n = sayN + by;
+  if (n === state.blocked) n += by;
+  return n >= 0 && n <= state.count ? n : null;
+}
+
 // Before the first round of Rang and Spades.
 function setupHtml(tp) {
   const bidding = state.step === 'bid';
@@ -676,9 +690,11 @@ function setupHtml(tp) {
     return `<div class="pill wrap">${escapeHtml(text)}</div>${skip}`;
   }
   if (bidding) {
-    sayN = Math.max(1, Math.min(sayN, state.count));
+    sayN = Math.max(0, Math.min(sayN, state.count));
+    if (sayN === state.blocked) sayN = nextSay(1) ?? nextSay(-1);
+    const why = state.blocked !== null ? `You’re last, so you can’t say ${state.blocked}: the numbers can’t add up to ${state.count}` : `Said so far: ${state.said}`;
     return `<div class="pill mine wrap">How many of the ${state.count} rounds will you win?</div>
-      <div class="say"><button data-act="say-by" data-by="-1" aria-label="One fewer" ${sayN <= 1 ? 'disabled' : ''}>−</button><output>${sayN}</output><button data-act="say-by" data-by="1" aria-label="One more" ${sayN >= state.count ? 'disabled' : ''}>+</button><button class="gold" data-act="say">Say ${sayN}</button></div>`;
+      <div class="say"><button data-act="say-by" data-by="-1" aria-label="Fewer" ${nextSay(-1) === null ? 'disabled' : ''}>−</button><output>${sayN}</output><button data-act="say-by" data-by="1" aria-label="More" ${nextSay(1) === null ? 'disabled' : ''}>+</button><button class="gold" data-act="say">Say ${sayN}</button></div><p class="waitline">${why}</p>`;
   }
   const suits = SUIT_ORDER.filter((x) => state.hand.some((c) => c.suit === x));
   return `<div class="pill mine wrap">${state.game.bid ? 'You said the most: pick' : 'Pick'} Hukum from your cards</div>
@@ -702,7 +718,7 @@ function waitingHtml() {
   const odd = state.game.teams && n % 2;
   const line = n < 2 ? 'Invite friends, or <button class="link" data-act="options">add computer players</button>'
     : odd ? `${plural(n, 'player')}: teams need an even number. <button class="link" data-act="options">Add a computer player</button>, choose Singles, or tap someone to let them sit out.`
-    : `${plural(n, 'player')}${$('game').classList.contains('short') ? ` · ${state.game.teams ? 'teams' : 'singles'}` : ''}${state.settings.decks > 1 ? ` · ${state.settings.decks} packs` : ''} · ${plural(cardsEach(), 'card')} each · <button class="link" data-act="options">change</button>`;
+    : `${plural(n, 'player')}${$('game').classList.contains('short') ? ` · ${state.game.teams ? 'teams' : 'singles'}` : ''}${packs() > 1 ? ` · ${packs()} packs` : ''} · ${plural(cardsEach(), 'card')} each · <button class="link" data-act="options">change</button>`;
   return `<div class="chips">${chips}</div>${modeRow()}<button class="gold big" data-act="deal" ${n < 2 || odd ? 'disabled' : ''}>Deal cards</button>${botRow()}${timerRow()}<p class="waitline">${line}</p>`;
 }
 
@@ -725,6 +741,23 @@ function tonightLine(rows) {
   return `${joinNames(ids)} ${verb(ids, 'leads', 'lead')} the evening by ${top - next === 1 ? 'one game' : plural(top - next, 'game')}`;
 }
 
+// Between two deals: what this deal brought, everyone's points, and what comes next.
+function standingsHtml(r) {
+  const next = state.nextDeal;
+  const lead = !r.winners.length || r.winners.length === r.rows.filter((x) => x.score !== null).length ? `Level after deal ${r.deal}`
+    : `${joinNames(r.winners, r.teams ? ' + ' : ' and ')} ${verb(r.winners, 'leads', 'lead')} after deal ${r.deal}`;
+  const sub = [r.teams ? `${plural(Math.max(...r.teams.totals), 'point')} to ${minus(Math.min(...r.teams.totals))}` : '',
+    `Next: ${plural(next.cards, 'card')} each${next.firstId ? `, ${next.firstId === state.you ? 'you say' : `${nameOf(next.firstId)} says`} first` : ''}`].filter(Boolean).join(' · ');
+  const signed = (n) => (n > 0 ? `+${n}` : minus(n));
+  const rows = r.rows.map((x) => `<tr class="${r.winners.includes(x.id) ? 'best' : ''}"><td>${x.team === null ? '' : `<span class="tm t${x.team}"></span>`}${x.id === state.you ? 'You' : escapeHtml(x.name)}</td>
+      <td>${x.deal === null ? '–' : signed(x.deal)}${x.deal === null || x.bid === null ? '' : `<small>said ${x.bid}, won ${x.wins}</small>`}</td><td>${x.score === null ? '–' : plural(x.score, 'point')}</td></tr>`).join('');
+  return `<div class="score"><h2>${escapeHtml(lead)}</h2><p>${escapeHtml(sub)}</p>
+      <table><thead><tr><th>Player</th><th>This deal</th><th>Total</th></tr></thead><tbody>${rows}</tbody></table>
+      <div class="actions">${amHost()
+        ? `<button class="gold big" data-act="deal">Deal ${plural(next.cards, 'card')}</button><button data-act="finish">Finish game</button>${timerRow()}`
+        : `<p class="waitline">Waiting for ${escapeHtml(hostName())} to deal the next cards…</p>`}</div></div>`;
+}
+
 function renderBoard() {
   const b = $('board');
   const show = !hold && (state.phase === 'over' || state.phase === 'evening');
@@ -732,13 +765,14 @@ function renderBoard() {
   if (!show) return (b._html = null);
   if (state.phase === 'over') {
     const r = state.result;
+    if (r.more) return setHTML(b, standingsHtml(r));
     const title = !r.winners.length ? `Game ${r.no} is a tie`
       : r.teams ? `${joinNames(r.winners, ' + ')} win game ${r.no}!`
       : r.winners.length > 1 ? `${joinNames(r.winners)} share game ${r.no}`
       : `${joinNames(r.winners)} ${verb(r.winners, 'wins', 'win')} game ${r.no}!`;
-    const sub = [r.teams ? `${plural(Math.max(...r.teams.totals), r.goal)} to ${Math.min(...r.teams.totals)}` : '', tonightLine(r.rows)].filter(Boolean).join(' · ');
+    const sub = [r.teams ? `${plural(Math.max(...r.teams.totals), r.goal)} to ${minus(Math.min(...r.teams.totals))}` : '', tonightLine(r.rows)].filter(Boolean).join(' · ');
     const rows = r.rows.map((x) => `<tr class="${r.winners.includes(x.id) ? 'best' : ''}"><td>${x.team === null ? '' : `<span class="tm t${x.team}"></span>`}${x.id === state.you ? 'You' : escapeHtml(x.name)}</td>
-      <td>${x.score === null ? '–' : plural(x.score, r.goal)}${x.score !== null && r.goal === 'point' ? `<small>said ${x.bid ?? 0}, won ${x.wins}</small>` : ''}</td><td>${dots(x.tonight, r.no)}</td><td>${x.tonight} won</td></tr>`).join('');
+      <td>${x.score === null ? '–' : plural(x.score, r.goal)}</td><td>${dots(x.tonight, r.no)}</td><td>${x.tonight} won</td></tr>`).join('');
     setHTML(b, `<div class="score"><h2>${escapeHtml(title)}</h2><p>${escapeHtml(sub)}</p>
       <table><thead><tr><th>Player</th><th>This game</th><th>${r.no > 8 ? '' : 'Tonight'}</th><th>${r.no > 8 ? 'Tonight' : ''}</th></tr></thead><tbody>${rows}</tbody></table>
       <div class="actions">${amHost()
@@ -771,7 +805,7 @@ function renderStrip() {
         tens = tens.filter((t) => !now.has(t.id));
       }
       const wins = state.teamWins[k] - (waitingForSweep && hold.team === k ? 1 : 0);
-      const score = state.game.goal === 'ten' ? plural(tens.length, 'ten') : state.game.bid ? `${wins} of ${state.teamBids[k]}` : plural(wins, 'round');
+      const score = state.game.goal === 'ten' ? plural(tens.length, 'ten') : state.game.deals ? `${plural(wins, 'round')} · ${plural(state.players.reduce((n, p) => n + (p.team === k ? p.points || 0 : 0), 0), 'point')}` : plural(wins, 'round');
       return { mine, html: `<div class="team t${k}">${names} <span>${score}</span>${tens.map(cardHtml).join('')}</div>` };
     }).sort((a, b) => b.mine - a.mine).map((x) => x.html).join('');
   }
@@ -1128,6 +1162,7 @@ function openPlayerMenu(id, node) {
     inGame ? plural(p.cardCount, 'card') : '',
     inGame ? `${plural(p.wins, 'round')} won` : '',
     inGame && p.bid !== null ? `said ${p.bid}` : '',
+    state.game.deals && p.points !== null ? plural(p.points, 'point') : '',
     state.gameNo ? `${plural(p.tonight, 'game')} won tonight` : '',
   ].filter(Boolean).join(' · ');
   if (facts) html += `<p>${facts}</p>`;
@@ -1162,7 +1197,7 @@ $('menuBtn').onclick = () => {
   if (amHost()) {
     html += '<h3 class="host">Host</h3>';
     html += item('themes', 'Table look', { green: 'Green felt', blue: 'Blue felt', wood: 'Wooden table' }[state.settings.theme]);
-    if (playing && !state.game.all && state.discardCount) html += item('refill', 'Collect played cards', `${plural(state.discardCount, 'card')} back into the deck`);
+    if (playing && !state.game.all && !state.game.deals && state.discardCount) html += item('refill', 'Collect played cards', `${plural(state.discardCount, 'card')} back into the deck`);
     if (playing) html += item('end', 'End game', 'Everyone sees the scoreboard', 'danger');
   }
   html += `<hr>${item('leave', 'Leave table', '', 'danger')}`;
@@ -1185,7 +1220,7 @@ function openOptions() {
   const draw = () => {
     $('sheetBody').innerHTML = `
       <div class="opt"><span>Packs of cards</span><div class="step"><button data-act="packs" data-by="-1" aria-label="Fewer packs">−</button><output>${state.settings.decks}</output><button data-act="packs" data-by="1" aria-label="More packs">+</button></div></div>
-      ${state.game.all ? '<p class="note">This game always deals every card.</p>' : `<div class="opt"><span>Cards each</span><div class="step"><button data-act="cards" data-by="-1" aria-label="Fewer cards">−</button><output>${state.settings.cards ? cardsEach() : 'All'}</output><button data-act="cards" data-by="1" aria-label="More cards">+</button></div></div>
+      ${state.game.all || state.game.deals ? `<p class="note">${state.game.deals ? 'This game deals 5, 6, 7, 6, 5… cards by itself.' : 'This game always deals every card.'}</p>` : `<div class="opt"><span>Cards each</span><div class="step"><button data-act="cards" data-by="-1" aria-label="Fewer cards">−</button><output>${state.settings.cards ? cardsEach() : 'All'}</output><button data-act="cards" data-by="1" aria-label="More cards">+</button></div></div>
       <button data-act="cards-all" aria-pressed="${!state.settings.cards}">${state.settings.cards ? 'Deal the whole deck' : 'Deal 7 each instead'}</button>`}
       <div class="opt">${modeRow()}</div>
       <div class="opt">${botRow()}</div>
@@ -1216,7 +1251,7 @@ const ACTIONS = {
   timer: (d) => setOptions({ timer: Number(d.v) }),
   mode: (d) => socket.emit('set-teams', { on: !!d.v }),
   'say-by': (d) => {
-    sayN += Number(d.by);
+    sayN = nextSay(Number(d.by)) ?? sayN;
     renderCenter();
   },
   say: () => socket.emit('say-rounds', { n: sayN }),
@@ -1225,12 +1260,13 @@ const ACTIONS = {
   'cards-all': () => setOptions({ cards: state.settings.cards ? 0 : 7 }),
   'close-sheet': closeSheet,
   choose: () => socket.emit('choose-game'),
+  finish: async () => (await ask('Finish this game? Whoever has the most points wins.', 'Finish game')) && socket.emit('finish-match'),
   'end-evening': async () => (await ask('End the evening and crown the overall winner?', 'End the evening')) && socket.emit('end-evening'),
   'new-evening': () => socket.emit('new-evening'),
   share: () => sharePicture(),
   skip: async () => {
     const p = playerById(state.turnId);
-    if (p && (await ask(`Skip ${p.name}’s turn? ${settingUp() ? (state.step === 'bid' ? 'They will say 1 round.' : 'Their best suit becomes Hukum.') : 'They won’t play a card this round.'}`, 'Skip')) && state.turnId === p.id) socket.emit('skip-turn');
+    if (p && (await ask(`Skip ${p.name}’s turn? ${settingUp() ? (state.step === 'bid' ? 'A number is said for them.' : 'Their best suit becomes Hukum.') : 'They won’t play a card this round.'}`, 'Skip')) && state.turnId === p.id) socket.emit('skip-turn');
   },
   'cancel-give': cancelGive,
   give: (d) => {
@@ -1279,7 +1315,7 @@ const ACTIONS = {
     closeSheet();
   },
   refill: () => socket.emit('refill-deck'),
-  end: async () => (await ask('End this game now? Everyone sees the scoreboard.', 'End game')) && socket.emit('end-match'),
+  end: async () => (await ask(state.game.deals ? 'End this game now? The deal being played won’t count.' : 'End this game now? Everyone sees the scoreboard.', 'End game')) && socket.emit('end-match'),
   leave: async () => (await ask('Leave the table? Your cards go back to the deck.', 'Leave')) && leave(),
 };
 document.addEventListener('click', (e) => {
