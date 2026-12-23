@@ -36,18 +36,8 @@
       </div>
       <div id="hostBar" class="host-bar hidden">
         <span class="host-tag" title="Only you (the host) see these controls">👑 Host</span>
-        <select id="gameSelect" class="hb-select game-select" title="Which game are you playing? Each game has its own rules. Changing it starts a fresh game."></select>
-        <div class="hb-deal" title="How many cards to deal to each player">
-          <input id="dealCount" type="number" min="1" value="7" aria-label="Cards each" />
-          <button id="dealBtn" class="hb" title="Deal this many cards to every player">🃏<small>Deal</small></button>
-        </div>
-        <button id="dealAllBtn" class="hb" title="Deal the whole deck evenly to everyone">📚<small>Deal all</small></button>
-        <button id="reshuffleBtn" class="hb" title="Mix: shuffle the cards left in the deck">🔀<small>Mix</small></button>
-        <button id="refillBtn" class="hb" title="Refill: shuffle the cards from finished rounds back into the deck">♻️<small>Refill <span id="discardCount">0</span></small></button>
-        <button id="skipTurnBtn" class="hb" title="Skip the current player's turn">⏭️<small>Skip</small></button>
-        <select id="decksSelect" class="hb-select" title="Packs of cards used after End game">
-          <option value="1">1 pack</option><option value="2">2 packs</option><option value="3">3 packs</option><option value="4">4 packs</option>
-        </select>
+        <button id="newGameBtn" class="hb" title="Start a game: choose the game, packs and deal the cards">🎮<small>New deal</small></button>
+        <button id="refillBtn" class="hb" title="Collect the cards from finished rounds and shuffle them back into the deck">♻️<small>Collect <span id="discardCount">0</span></small></button>
         <button id="endMatchBtn" class="hb danger" title="End game: collect ALL cards (hands too) into a fresh deck and reset every score">🏁<small>End game</small></button>
       </div>
       <div class="media-controls">
@@ -131,6 +121,30 @@
         <button id="permRetryBtn" class="primary">Try again</button>
       </div>
       <p class="muted">Voice and video are optional. You can keep playing without them.</p>
+    </div>
+  </div>
+
+  <div id="startModal" class="modal hidden">
+    <div class="start-box">
+      <button id="startCloseBtn" class="close" title="Close">✕</button>
+      <h3>🎮 Start a game</h3>
+      <label>Game
+        <select id="gameSelect" title="Each game has its own rules. Changing it starts a fresh game."></select>
+      </label>
+      <label>Packs of cards
+        <select id="decksSelect">
+          <option value="1">1 pack</option><option value="2">2 packs</option><option value="3">3 packs</option><option value="4">4 packs</option>
+        </select>
+      </label>
+      <p class="muted" id="startDeckInfo"></p>
+      <div class="start-deal">
+        <label>Cards each <input id="dealCount" type="number" min="1" value="7" /></label>
+        <button id="dealBtn" class="primary">🃏 Deal</button>
+      </div>
+      <div class="row">
+        <button id="dealAllBtn">📚 Deal the whole deck</button>
+        <button id="reshuffleBtn" title="Shuffle the cards left in the deck">🔀 Mix deck</button>
+      </div>
     </div>
   </div>
 

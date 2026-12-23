@@ -146,6 +146,16 @@ socket.on('state', (s) => {
   render();
 });
 
+let startDismissed = false;
+function tableIdle(s) {
+  return !s.hand.length && s.players.every((p) => !p.cardCount) && !s.round.played.length;
+}
+function openStart() { $('startModal').classList.remove('hidden'); }
+function closeStart() { $('startModal').classList.add('hidden'); }
+$('newGameBtn').onclick = openStart;
+$('startCloseBtn').onclick = () => { startDismissed = true; closeStart(); };
+$('startModal').onclick = (e) => { if (e.target === $('startModal')) { startDismissed = true; closeStart(); } };
+
 function render() {
   if (!state) return;
   const amHost = state.hostId === state.you;
@@ -193,12 +203,14 @@ function render() {
       gs.innerHTML = state.games.map((x) => `<option value="${x.id}">🎴 ${escapeHtml(x.name)}</option>`).join('');
     }
     if (document.activeElement !== gs) gs.value = state.game.id;
-    const canSkip = !myTurn && !!tp;
-    $('skipTurnBtn').disabled = !canSkip;
-    $('skipTurnBtn').title = canSkip ? `Skip ${tp.name}'s turn` : 'Skip the current player\'s turn (not available on your own turn)';
     $('refillBtn').disabled = state.discardCount === 0;
     $('dealAllBtn').disabled = $('dealBtn').disabled = state.deckCount === 0;
-  }
+    $('startDeckInfo').textContent = `${state.deckCount} cards in the deck · ${state.players.filter((p) => p.connected && !p.sittingOut).length} players`;
+    // Between games (no cards in any hand or on the table), offer to start one.
+    const idle = tableIdle(state);
+    if (idle && (!prevState || !tableIdle(prevState) || prevState.hostId !== state.you) && !startDismissed) openStart();
+    if (!idle) { closeStart(); startDismissed = false; }
+  } else closeStart();
 
   renderSeats(amHost);
   renderTable();
@@ -304,6 +316,9 @@ function renderSeats(amHost) {
       add('▶', 'Move seat right', () => socket.emit('move-seat', { playerId: p.id, dir: 1 }));
       if (state.game.teams) {
         add('🪑', p.sittingOut ? `Bring ${p.name} back into the game` : `${p.name} sits out this game (for an odd number of players)`, () => socket.emit('sit-out', { playerId: p.id }));
+      }
+      if (state.turnId === p.id && !isMe) {
+        add('⏭️', `Skip ${p.name}'s turn`, () => confirm(`Skip ${p.name}'s turn? They won't play a card this round.`) && socket.emit('skip-turn'));
       }
       if (!state.round.played.length && p.connected && !p.sittingOut) add('⭐', 'This player starts the round', () => socket.emit('set-turn', { playerId: p.id }));
       if (!isMe) {
@@ -618,15 +633,20 @@ $('gameSelect').onchange = (e) => {
 };
 $('endMatchBtn').onclick = () => {
   if (!confirm('Are you sure you want to end the game?\n\nAll cards (everyone\'s hands too) go back into the deck and all scores reset to 0.')) return;
-  socket.emit('end-match', { decks: $('decksSelect').value });
+  socket.emit('end-match', {});
+  startDismissed = false;
 };
 $('dealBtn').onclick = () => socket.emit('deal', { count: $('dealCount').value });
 $('dealAllBtn').onclick = () => socket.emit('deal', { count: 0 });
 $('reshuffleBtn').onclick = () => socket.emit('reshuffle-deck');
 $('refillBtn').onclick = () => socket.emit('refill-deck');
-$('skipTurnBtn').onclick = () => {
-  const tp = playerById(state.turnId);
-  if (tp && confirm(`Skip ${tp.name}'s turn? They won't play a card this round.`)) socket.emit('skip-turn');
+$('decksSelect').onchange = (e) => {
+  const busy = state.players.some((p) => p.cardCount) || state.round.played.length;
+  if (busy && !confirm('Changing the packs ends the current game: all cards go back into the deck and scores reset to 0. Continue?')) {
+    e.target.value = String(state.settings.decks);
+    return;
+  }
+  socket.emit(busy ? 'end-match' : 'set-decks', { decks: e.target.value });
 };
 
 // Top bar

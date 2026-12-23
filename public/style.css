@@ -530,3 +530,45 @@ details.panel:not([open]) { gap: 0; }
 @media (max-width: 900px) {
   #copyLinkBtn .lbl, #leaveBtn .lbl { display: none; }
 }
+
+/* ===== Profiles in a strip across the top (every screen size) =====
+   Players scroll sideways in one row; the table and your hand get the full width. */
+.layout, .layout.side-hidden {
+  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas: "players side" "table side" "hand side";
+}
+.layout.side-hidden { grid-template-columns: minmax(0, 1fr); grid-template-areas: "players" "table" "hand"; }
+.layout > .players { overflow-x: auto; overflow-y: hidden; padding: 0 0 2px; }
+.layout > .players .seats { display: flex; gap: 8px; grid-template-columns: none; }
+.layout > .players .seat { flex: 0 0 190px; }
+.layout > .players .seat.has-video { flex-basis: 150px; }
+.layout > .players .seat.has-video .video-box { height: 84px; aspect-ratio: auto; }
+@media (max-width: 900px) {
+  .layout, .layout.side-hidden { grid-template-columns: minmax(0, 1fr); grid-template-areas: "players" "table" "hand"; }
+  .layout > .players .seat, .layout > .players .seat.has-video { flex-basis: 92px; }
+  .layout > .players .seat.has-video .video-box { height: 60px; }
+}
+
+/* Top bar on one line: the host bar is small now */
+@media (min-width: 701px) {
+  .topbar, .topbar[class] { grid-template-columns: auto 1fr auto; grid-template-areas: "room host media"; column-gap: 12px; }
+  .topbar > .host-bar { justify-self: center; }
+}
+@media (max-width: 700px) {
+  .topbar > .host-bar { overflow-x: visible; }
+  .topbar:has(#hostBar:not(.hidden)) #gameChip { display: inline-flex; }
+}
+
+/* Start-a-game popup (host) */
+.start-box { position: relative; width: 100%; max-width: 380px; background: #1d2a22; border: 1px solid var(--line); border-radius: 14px; padding: 18px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 20px 50px rgba(0,0,0,.5); }
+.start-box h3 { margin: 0; padding-right: 30px; }
+.start-box .close { position: absolute; top: 10px; right: 10px; padding: 2px 8px; }
+.start-box label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.start-box select, .start-box input { font-size: 15px; }
+.start-box .muted { margin: -4px 0 0; font-size: 12px; color: var(--muted); }
+.start-deal { display: flex; gap: 8px; align-items: flex-end; }
+.start-deal label { flex: 1; }
+.start-deal button { flex: 1; padding: 10px; }
+.start-box .row { display: flex; gap: 8px; }
+.start-box .row button { flex: 1; }

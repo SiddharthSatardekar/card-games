@@ -542,6 +542,17 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
+  // Change how many packs are used, between games (nobody holds cards).
+  socket.on('set-decks', ({ decks } = {}) => {
+    if (!isHost()) return fail('Only the host can change the packs');
+    const busy = [...room.players.values()].some((p) => p.hand.length) || room.round.played.length;
+    if (busy) return fail('End the game first to change the packs');
+    room.settings.decks = Math.min(Math.max(parseInt(decks) || 1, 1), 4);
+    collectAll(room);
+    addLog(room, `${player.name} set up a fresh deck with ${room.settings.decks} pack${room.settings.decks > 1 ? 's' : ''} (${room.deck.length} cards)`);
+    broadcast(room);
+  });
+
   socket.on('set-game', ({ game: id } = {}) => {
     if (!isHost()) return fail('Only the host can choose the game');
     if (!GAMES[id] || id === room.settings.game) return;
