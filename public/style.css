@@ -297,3 +297,10 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 /* on a big table the list scrolls but the buttons stay in sight */
 .score .actions { position: sticky; bottom: -8px; background: #14231b; padding: 10px 0; margin: 8px 0 -10px; border-radius: 0 0 20px 20px; }
 .timer { display: flex; flex-direction: column; gap: 8px; } .timer .chips { justify-content: flex-start; }
+.timerow { display: flex; align-items: center; justify-content: center; gap: 5px; font-size: 13px; font-weight: 600; text-shadow: 0 1px 3px #000; }
+.timerow span { margin-right: 3px; white-space: nowrap; }
+.timerow button, .actions .timerow button { min-height: 34px; min-width: 40px; padding: 3px 9px; border-radius: 17px; font-size: 13px; font-weight: 600; background: rgba(13,30,21,.85); }
+.timerow button[aria-pressed=true], .actions .timerow button[aria-pressed=true] { background: var(--gold); border-color: var(--gold); color: #1b1b1b; font-weight: 800; }
+.actions .timerow { flex-basis: 100%; }
+.short #center .timerow { display: none; } /* no room on a sideways phone: it is under "change" */
+.tall #center .timerow { gap: 3px; font-size: 12px; } .tall #center .timerow button { min-width: 34px; padding: 3px 6px; font-size: 12px; }

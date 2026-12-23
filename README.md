@@ -27,7 +27,7 @@ Play cards online with friends, with voice and video chat.
 - **The evening's score:** A game ends by itself when the cards run out. Games won add up until the host ends the evening, which crowns a winner and makes a picture to share.
 - **Menus:** Tap a player's picture to give them a card. The host also finds Make host, Skip this turn, Sit out and Remove there. Tap your own picture to send a reaction. Everything else is behind the ⋯ button: sounds, rules, what happened so far, microphone, your name, and for the host the table's look (green felt, blue felt or wood) and End game.
 - **Turn timer:** Off by default. Before dealing, the host can choose 30, 60, 90 or 120 seconds for each turn. When time runs out, that player's lowest allowed card is played for them.
-- **Slow or missing players:** Without a timer, the host can skip a turn after a minute. If the host leaves, or is gone for 30 seconds, the next player becomes host.
+- **Slow or missing players:** The host can skip whoever's turn it is with the Skip button on the table. If the host leaves, or is gone for 30 seconds, the next player becomes host.
 - **Voice and video (optional):** Your picture turns into your video. A popup explains how to unblock the camera or mic if the browser blocked it.
 - **Refresh-safe:** If you reload the page or your connection drops, you rejoin with the same cards. Anyone who arrives mid-game is dealt in on the next one.
 

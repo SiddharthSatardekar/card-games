@@ -535,8 +535,6 @@ function tick() {
     Sfx.play('turn');
     renderCenter();
   }
-  const canSkip = amHost() && !state.settings.timer && state.turnId && state.turnId !== state.you && age >= 60 && !hold;
-  if (canSkip !== !!document.querySelector('#center [data-act=skip]')) renderCenter();
 }
 setInterval(tick, 1000);
 
@@ -655,14 +653,14 @@ function renderCenter() {
     else text = state.canDraw ? `No ${SUIT_SYMBOL[suit]} · draw, or play any card` : `No ${SUIT_SYMBOL[suit]} · play any card`;
     return setHTML(c, `<div class="pill mine wrap${nudged ? ' nudge' : ''}">${nudged ? `Your turn, ${escapeHtml(me.name)}!` : text}</div>`);
   }
-  const skip = amHost() && !state.settings.timer && performance.now() - turnStart >= 60000
-    ? `<button class="gold" data-act="skip">Skip ${escapeHtml(tp.name)}’s turn</button>` : '';
+  const skip = amHost() ? `<button class="pillbtn" data-act="skip">Skip ${escapeHtml(tp.name)}</button>` : '';
   const text = !tp.connected ? `Waiting for ${tp.name} to come back…` : me.waiting ? `${tp.name}’s turn · you’re in the next game` : `${tp.name}’s turn`;
   return setHTML(c, `<div class="pill wrap">${escapeHtml(text)}</div>${skip}`);
 }
 
 const TIMERS = [0, 30, 60, 90, 120];
 const timerText = (t = state.settings.timer) => (t ? `${t} sec` : 'off');
+const timerRow = () => `<div class="timerow"><span>Turn timer</span>${TIMERS.map((t) => `<button data-act="timer" data-v="${t}" aria-pressed="${t === state.settings.timer}" aria-label="${t ? `${t} seconds` : 'No limit'}">${t || 'Off'}</button>`).join('')}</div>`;
 function waitingHtml() {
   const n = readyPlayers().length;
   if (!amHost()) {
@@ -672,8 +670,8 @@ function waitingHtml() {
   const odd = state.game.teams && n % 2;
   const line = n < 2 ? 'Tap Invite and send the link to your friends'
     : odd ? `${plural(n, 'player')}: ${escapeHtml(state.game.short)} needs an even number. Tap a player to let them sit out.`
-    : `${plural(n, 'player')} · ${plural(state.settings.decks, 'pack')} · ${plural(cardsEach(), 'card')} each · turn timer ${timerText()} · <button class="link" data-act="options">change</button>`;
-  return `<div class="chips">${chips}</div><button class="gold big" data-act="deal" ${n < 2 || odd ? 'disabled' : ''}>Deal cards</button><p class="waitline">${line}</p>`;
+    : `${plural(n, 'player')} · ${plural(state.settings.decks, 'pack')} · ${plural(cardsEach(), 'card')} each · <button class="link" data-act="options">change</button>`;
+  return `<div class="chips">${chips}</div><button class="gold big" data-act="deal" ${n < 2 || odd ? 'disabled' : ''}>Deal cards</button>${timerRow()}<p class="waitline">${line}</p>`;
 }
 
 // ---------- Scoreboard ----------
@@ -712,7 +710,7 @@ function renderBoard() {
     setHTML(b, `<div class="score"><h2>${escapeHtml(title)}</h2><p>${escapeHtml(sub)}</p>
       <table><thead><tr><th>Player</th><th>This game</th><th>${r.no > 8 ? '' : 'Tonight'}</th><th>${r.no > 8 ? 'Tonight' : ''}</th></tr></thead><tbody>${rows}</tbody></table>
       <div class="actions">${amHost()
-        ? '<button class="gold big" data-act="deal">Play again</button><button data-act="end-evening">End the evening</button><button class="link" data-act="choose">Choose another game</button>'
+        ? '<button class="gold big" data-act="deal">Play again</button><button data-act="end-evening">End the evening</button><button class="link" data-act="choose">Choose another game</button>' + timerRow()
         : `<p class="waitline">Waiting for ${escapeHtml(hostName())} to deal again…</p>`}</div></div>`);
   } else {
     const e = state.evening;

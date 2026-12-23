@@ -366,6 +366,12 @@ function teamsOf(room) {
   return m;
 }
 
+// Has a card to play, or can draw one. After a skipped turn hands are uneven, so
+// someone can run out before the others: the turn must never stop with them.
+function canAct(room, p) {
+  return p.hand.length > 0 || room.deck.length > 0;
+}
+
 function currentTurnId(room) {
   if (room.order.length === 0) return null;
   return room.order[room.turnIndex % room.order.length];
@@ -445,7 +451,7 @@ function finishRound(room) {
   if (inGame.length && inGame.every((id) => !room.players.get(id).hand.length)) return finishGame(room);
   // The winner starts the next round (or the next connected seat after them).
   const wIdx = room.order.indexOf(win.playerId);
-  if (wIdx >= 0 && active(winner)) room.turnIndex = wIdx;
+  if (wIdx >= 0 && active(winner) && canAct(room, winner)) room.turnIndex = wIdx;
   else {
     room.turnIndex = wIdx >= 0 ? wIdx : 0;
     nextTurn(room);
@@ -495,7 +501,8 @@ function recheck(room) {
   if (!room.order.length || room.phase !== 'playing') return;
   room.turnIndex %= room.order.length;
   if (room.round.played.length > 0 && pending(room).length === 0) return finishRound(room);
-  if (!active(room.players.get(currentTurnId(room)))) nextTurn(room);
+  const p = room.players.get(currentTurnId(room));
+  if (!active(p) || !canAct(room, p)) nextTurn(room);
 }
 
 function publicState(room, viewerId) {
@@ -966,6 +973,7 @@ io.on('connection', (socket) => {
     }
     if (!n) return;
     addLog(room, `${player.name} passed ${n} card${n > 1 ? 's' : ''} to ${target.name}`);
+    recheck(room); // they may have given away their last card on their own turn
     broadcast(room);
   });
 
