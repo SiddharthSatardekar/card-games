@@ -282,6 +282,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .themes [data-v=wood] i { background-image: url(img/planks.jpg); }
 
 #toast { position: fixed; top: calc(64px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); background: #2b0f12; border: 1px solid #8a3a3a; color: #ffd9d9; padding: 10px 18px; border-radius: 22px; z-index: 60; font-weight: 600; font-size: 14px; max-width: calc(100vw - 24px); text-align: center; }
+#offline { position: fixed; top: calc(10px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); background: var(--gold); color: #1b1b1b; padding: 9px 18px; border-radius: 22px; z-index: 61; font-weight: 700; font-size: 14px; white-space: nowrap; box-shadow: 0 6px 18px rgba(0,0,0,.5); }
 #toast.info { background: #123222; border-color: #2c9a5c; color: #d6ffe6; }
 
 .confetti { position: absolute; width: 9px; height: 14px; border-radius: 2px; animation: confetti 1.8s cubic-bezier(.15,.7,.4,1) both; }

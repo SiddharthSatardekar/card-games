@@ -206,12 +206,14 @@ function join(link, { key, tableName } = {}) {
   }
   if (sitting || joined) return;
   sitting = true;
+  waitingForServer(true, 'Connecting…');
   $('lobbyError').textContent = '';
   localStorage.setItem('ct-name', name);
   sessionStorage.setItem('ct-name', name);
   const mine = link ? Tables.get(codeOf(link)) : null;
   sit({ link, name, key: key || mine?.key, tableName: tableName || mine?.name }, (res) => {
     sitting = false;
+    waitingForServer(false);
     if (res.error) {
       if (/not found/i.test(res.error)) showHome('No table with that code. Check it, or start your own.');
       else $('lobbyError').textContent = res.error;
@@ -288,6 +290,22 @@ $('keepBtn').onclick = () => {
   join(null, { key: newKey(), tableName });
 };
 
+// Say so when the connection is gone, or slow, instead of taps that do nothing.
+let slowTimer = 0;
+function waitingForServer(on, text = '') {
+  clearTimeout(slowTimer);
+  $('offline').classList.add('hidden');
+  if (!on) return;
+  slowTimer = setTimeout(() => {
+    $('offline').textContent = text;
+    $('offline').classList.remove('hidden');
+  }, 1200);
+}
+socket.on('disconnect', () => {
+  sitting = false; // an answer that was on its way is lost: let them try again
+  if (joined) waitingForServer(true, 'Connection lost. Getting you back…');
+});
+
 // Rejoin automatically if the connection drops and comes back
 socket.on('connect', () => {
   if (!joined) return;
@@ -296,6 +314,7 @@ socket.on('connect', () => {
   const wasPlaying = state && state.phase !== 'waiting';
   const mine = Tables.get(code);
   sit({ link: code, name, key: mine?.key, tableName: mine?.name }, (res) => {
+    waitingForServer(false);
     if (res.error) {
       joined = null;
       state = null;
