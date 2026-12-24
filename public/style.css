@@ -44,21 +44,12 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .lobby-card input { background: #0d1611; padding: 12px 14px; }
 .lobby-card input:focus { border-color: var(--gold); outline: 1px solid var(--gold); }
 #codeRow { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 14px; display: flex; flex-direction: column; gap: 8px; }
-#keepRow, #keepBox, #myTables { display: flex; flex-direction: column; gap: 8px; }
-#myTables h2 { font-size: 15px; }
-.mytable { display: flex; gap: 4px; }
-.mytable [data-sit] { flex: 1; min-width: 0; text-align: left; display: flex; flex-direction: column; gap: 2px; background: var(--panel2); border-color: var(--gold); }
-.mytable [data-sit]:hover { background: #28483a; }
-.mytable b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; }
-.mytable small { color: var(--muted); font-size: 13px; } .mytable small.live { color: var(--green); font-weight: 600; }
-.mytable .link { color: var(--muted); text-decoration: none; min-width: 44px; padding: 0; }
 #codeRow .row button { flex: none; }
 
 /* ---------- The table screen ---------- */
 #game { position: fixed; inset: 0; display: flex; flex-direction: column; overflow: hidden; user-select: none; -webkit-user-select: none; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 .top { display: flex; align-items: center; gap: 12px; padding: 10px 20px 4px; position: relative; z-index: 6; }
 #roomCode { font-family: var(--head); font-size: 20px; letter-spacing: 3px; color: var(--gold); user-select: text; -webkit-user-select: text; }
-#roomCode.named { letter-spacing: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .top .pillbtn { flex: none; }
 #topRight { margin-left: auto; flex: none; display: flex; gap: 8px; }
 #mediaBtns { display: flex; gap: 8px; }

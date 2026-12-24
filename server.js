@@ -18,9 +18,9 @@ const INDEX = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf
 const escapeAttr = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 app.get('/', (req, res) => {
   const t = tableInfo(req.query.room);
-  const title = t ? `Join ${t.name || `${t.host}’s card table`}` : 'Card Table';
+  const title = t ? `Join ${t.host}’s card table` : 'Card Table';
   const text = t
-    ? t.count ? `${t.count} ${t.count === 1 ? 'friend is' : 'friends are'} already ${t.playing ? 'playing' : 'here'}. Tap to join.` : 'Tap to sit down. This link always works.'
+    ? t.count ? `${t.count} ${t.count === 1 ? 'friend is' : 'friends are'} already ${t.playing ? 'playing' : 'here'}. Tap to join.` : 'The table is open. Tap to sit down.'
     : 'Play cards with friends online, with voice and video.';
   res.set('Cache-Control', 'no-cache').type('html').send(
     INDEX.replace('<!--preview-->', () => `<meta property="og:title" content="${escapeAttr(title)}" />
@@ -32,12 +32,11 @@ app.get('/table/:code', (req, res) => {
   if (!t) return res.status(404).json({ error: 'not found' });
   res.json(t);
 });
-function tableInfo(link) {
-  const { code, name } = parseLink(link);
-  const room = rooms.get(code);
-  if (!room) return isPermanentCode(code) ? { code, name: name || 'Card table', count: 0, playing: false, permanent: true } : null;
+function tableInfo(code) {
+  const room = rooms.get(cleanCode(code));
+  if (!room) return null;
   const count = [...room.players.values()].filter((p) => p.connected && !p.bot).length;
-  return { code, name: room.name, host: room.players.get(room.hostId)?.name || 'a friend', count, playing: room.phase === 'playing', permanent: !!room.name };
+  return { code: room.code, host: room.players.get(room.hostId)?.name || 'a friend', count, playing: room.phase === 'playing' };
 }
 
 // Table pictures never change; everything else is checked for a newer version.
@@ -303,38 +302,20 @@ function makeCode() {
   return code;
 }
 
-// ---------- Permanent tables ----------
-// Their link works for ever, even after this server restarts, without a database:
-// the code is worked out from a secret key that only the owner's browser keeps. So
-// whoever opens the link brings the table back, and the key proves who owns it. The
-// last two characters are a check, so a mistyped code isn't taken for an empty table.
-const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const hashChars = (text, n) => [...crypto.createHash('sha256').update(text).digest().subarray(0, n)].map((b) => CODE_CHARS[b % 32]).join('');
-function permanentCode(key) {
-  const id = hashChars(`table:${key}`, 8);
-  return id + hashChars(`check:${id}`, 2);
-}
-const isPermanentCode = (code) => /^[A-HJ-NP-Z2-9]{10}$/.test(code) && code.slice(8) === hashChars(`check:${code.slice(0, 8)}`, 2);
-const cleanTableName = (t) => (typeof t === 'string' ? [...t.replace(/[\p{C}\s]+/gu, ' ').trim()].slice(0, 24).join('').trim() : '');
-
-// Links read "Sids-Adda-K7QM2XWPA": a name for people, then the code.
-function parseLink(text) {
-  const parts = (typeof text === 'string' ? text : '').trim().slice(0, 120).split('-');
-  const code = parts.pop().toUpperCase();
-  return { code, name: cleanTableName(parts.join(' ')) };
-}
+const cleanCode = (code) => (typeof code === 'string' ? code.trim().slice(0, 40).toUpperCase() : '');
 
 function freshRound(n) {
   return { n, played: [], done: new Set() }; // played: [{ playerId, name, card }]
 }
 
-function createRoom(code = makeCode(), name = null) {
+function createRoom() {
+  const code = makeCode();
   const room = {
     code,
-    name, // permanent tables only
     hostId: null,
     players: new Map(), // playerId -> player
     order: [], // playerIds in seat order
+    left: new Map(), // playerId -> name and points of people who left, for when they come back
     deck: shuffle(buildDeck(1)),
     discard: [], // cards from finished rounds
     phase: 'waiting', // 'waiting' -> 'playing' -> 'over' -> 'playing' ... or 'evening'
@@ -706,7 +687,6 @@ function publicState(room, viewerId) {
   const playing = room.phase === 'playing';
   return {
     code: room.code,
-    table: room.name ? { name: room.name, mine: !!me?.owner } : null, // permanent tables
     hostId: room.hostId,
     you: viewerId,
     phase: room.phase,
@@ -969,9 +949,8 @@ function collectAll(room, packs = room.settings.decks) {
   room.turnIndex = firstSeatIndex(room);
 }
 
-// Every minute: forget rooms nobody has been in for 30 minutes (a permanent table
-// comes back when someone opens its link), and clear the seats of people who left a
-// table long ago without saying so.
+// An empty table stays open for 30 minutes, so anyone with the code can come back.
+// Seats of people who have been away that long are cleared too.
 const AWAY_MS = 30 * 60 * 1000;
 setInterval(() => {
   const now = Date.now();
@@ -988,25 +967,23 @@ setInterval(() => {
   }
 }, 60 * 1000).unref();
 
-// Take someone's seat away.
+// Free hosting (Render) stops a server that had no visits for 15 minutes, and every
+// table with it. So while a table is open, the server visits itself now and then.
+const SELF_URL = process.env.RENDER_EXTERNAL_URL;
+if (SELF_URL) {
+  setInterval(() => {
+    if (rooms.size) fetch(`${SELF_URL}/health`).catch(() => {});
+  }, 10 * 60 * 1000).unref();
+}
+
+// Take someone's seat away. Their points are kept in case they come back.
 function dropSeat(room, p) {
+  if (!p.bot) room.left.set(p.id, { id: p.id, name: p.name, tonight: p.tonight, points: p.points ?? null, team: p.team ?? null });
   if (room.firstId === p.id) room.firstId = room.order.at(room.order.indexOf(p.id) - 1); // the seat after them is next
   room.players.delete(p.id);
   room.order = room.order.filter((id) => id !== p.id);
   room.round.done.delete(p.id);
   if (room.hostId === p.id) room.hostId = nextHost(room) || room.hostId;
-}
-
-// What the host chose. Only values that make sense are taken over.
-function applySettings(room, { game: id, teams, decks, cards, timer, theme } = {}) {
-  const set = room.settings;
-  const within = (v, lo, hi, old) => (Number.isInteger(v) ? Math.min(Math.max(v, lo), hi) : old);
-  if (typeof id === 'string' && Object.hasOwn(GAMES, id)) set.game = id;
-  if (typeof teams === 'boolean') set.teams = teams;
-  set.decks = within(decks, 1, 4, set.decks);
-  set.cards = within(cards, 0, 52, set.cards);
-  if (TURN_TIMERS.includes(timer)) set.timer = timer;
-  if (THEMES.includes(theme)) set.theme = theme;
 }
 
 // ---------- Sockets ----------
@@ -1032,40 +1009,21 @@ io.on('connection', (socket) => {
     fn(...args);
   }));
 
-  // code: from a link, or nothing for a new table. For permanent tables, key is the
-  // owner's secret, and settings are what this browser saw last time, used when the
-  // table has to be set up again.
+  // code: from a link or typed in, or nothing for a new table.
   on('join', (msg, ack) => {
     if (typeof ack !== 'function') return;
-    const { code, name: typed, playerId, key, tableName, settings } = msg && typeof msg === 'object' ? msg : {};
+    const { code, name: typed, playerId } = msg && typeof msg === 'object' ? msg : {};
     const name = String(typed || '').trim().slice(0, 20);
     if (!name) return ack({ error: 'Enter your name' });
     if (room && room.players.has(player?.id)) return ack({ error: 'You are already at a table' });
 
-    const owned = typeof key === 'string' && /^[0-9a-f]{32}$/.test(key) ? permanentCode(key) : null;
-    const link = parseLink(code || owned || '');
-    const owner = !!owned && owned === link.code;
-    let fresh = false;
-    room = null;
-    if (link.code) {
-      room = rooms.get(link.code) || null;
-      if (!room && isPermanentCode(link.code)) {
-        room = createRoom(link.code, cleanTableName(tableName) || link.name || 'Card table');
-        if (settings && typeof settings === 'object') applySettings(room, settings);
-        fresh = true;
-      }
-      if (!room) return ack({ error: 'Room not found. Check the code.' });
-    } else {
-      room = createRoom();
-      fresh = true;
-    }
-    if (owner && cleanTableName(tableName)) room.name = cleanTableName(tableName);
+    room = code ? rooms.get(cleanCode(code)) || null : createRoom();
+    if (!room) return ack({ error: 'Room not found. Check the code.' });
 
-    // Back again? Known by id, or between games by name: links opened inside a chat
-    // app don't share anything with the normal browser.
-    const byId = typeof playerId === 'string' ? room.players.get(playerId) : null;
-    const byName = room.phase === 'playing' ? null : [...room.players.values()].find((p) => !p.connected && !present(p) && p.name.toLowerCase() === name.toLowerCase());
-    const existing = byId || byName;
+    // Back again? Known by id, or by name: a link opened inside a chat app, or on
+    // another phone, doesn't bring the id along.
+    const sameName = (p) => p.name.toLowerCase() === name.toLowerCase();
+    const existing = (typeof playerId === 'string' && room.players.get(playerId)) || [...room.players.values()].find((p) => !p.connected && sameName(p));
     if (existing && !existing.bot) {
       player = existing;
       if (player.connected && player.socketId !== socket.id) {
@@ -1085,11 +1043,14 @@ io.on('connection', (socket) => {
         if (gone) dropSeat(room, gone);
       }
       if (room.order.length >= 12) return ack({ error: 'Room is full (12 players max)' });
+      const before = (typeof playerId === 'string' && room.left.get(playerId)) || [...room.left.values()].reverse().find(sameName);
+      room.left.delete(before?.id);
       player = {
         id: crypto.randomUUID(),
+        tonight: 0,
+        ...before, // left earlier: same id and points
         room,
         name,
-        tonight: 0,
         waiting: room.phase === 'playing', // dealt in on the next game
         socketId: socket.id,
         connected: true,
@@ -1099,28 +1060,16 @@ io.on('connection', (socket) => {
       };
       room.players.set(player.id, player);
       room.order.push(player.id);
-      addLog(room, `${name} joined`);
+      addLog(room, `${name} ${before ? 'is back' : 'joined'}`);
+      if (before && room.result?.more && !room.result.rows.some((x) => x.id === player.id)) showStandings(room, true);
       io.to(room.code).emit('player-joined', { name });
     }
-    // At a permanent table the owner is host whenever they sit down. Until then it's
-    // whoever came first, so friends can play without them.
-    const host = room.players.get(room.hostId);
-    if (!host || (owner && (!player.owner || !host.connected))) room.hostId = player.id;
-    player.owner = owner;
+    if (!present(room.players.get(room.hostId))) room.hostId = player.id; // the host left or is long gone
     room.emptySince = null;
     recheck(room); // e.g. the turn was sitting with someone offline
 
     socket.join(room.code);
-    ack({ ok: true, code: room.code, playerId: player.id, name: room.name, fresh });
-    broadcast(room);
-  });
-
-  on('rename-table', ({ name } = {}) => {
-    if (!room?.name || !player?.owner) return fail('Only the owner can rename this table');
-    const next = cleanTableName(name);
-    if (!next || next === room.name) return;
-    room.name = next;
-    addLog(room, `${player.name} named this table “${next}”`);
+    ack({ ok: true, code: room.code, playerId: player.id });
     broadcast(room);
   });
 
@@ -1204,6 +1153,19 @@ io.on('connection', (socket) => {
       p.points = null;
       p.dealPoints = null;
     }
+    for (const x of room.left.values()) x.points = null;
+  }
+
+  // Too few people are left to go on with this deal. The points of earlier deals stay
+  // on the board, so the game can go on when someone comes back.
+  function pauseGame() {
+    if (!game(room).deals || !room.dealNo) return false;
+    for (const p of room.players.values()) {
+      p.dealPoints = null;
+      p.bid = null;
+    }
+    showStandings(room, true);
+    return true;
   }
 
   function backToWaiting() {
@@ -1247,7 +1209,7 @@ io.on('connection', (socket) => {
 
   on('new-evening', () => {
     if (!isHost() || room.phase !== 'evening') return;
-    for (const p of room.players.values()) p.tonight = 0;
+    for (const p of [...room.players.values(), ...room.left.values()]) p.tonight = 0;
     room.gameNo = 0;
     backToWaiting();
     broadcast(room);
@@ -1257,7 +1219,10 @@ io.on('connection', (socket) => {
   on('set-options', ({ decks, cards, timer } = {}) => {
     if (!isHost()) return fail('Only the host can change this');
     if (room.phase === 'playing') return fail('End the game first to change this');
-    applySettings(room, { decks, cards, timer });
+    const clamp = (v, lo, hi, old) => (Number.isInteger(v) ? Math.min(Math.max(v, lo), hi) : old);
+    room.settings.decks = clamp(decks, 1, 4, room.settings.decks);
+    room.settings.cards = clamp(cards, 0, 52, room.settings.cards);
+    if (TURN_TIMERS.includes(timer)) room.settings.timer = timer;
     broadcast(room);
   });
 
@@ -1414,9 +1379,7 @@ io.on('connection', (socket) => {
     }
     // one player can't play on alone
     const left = room.order.filter((id) => !room.players.get(id).waiting && !room.players.get(id).sittingOut);
-    if (room.phase === 'playing' && left.length < 2) {
-      stopEarly();
-    }
+    if (room.phase === 'playing' && left.length < 2 && !pauseGame()) stopEarly();
   }
 
   on('kick', ({ playerId }) => {
@@ -1554,14 +1517,10 @@ io.on('connection', (socket) => {
     addLog(room, `${player.name} left`);
     const people = room.order.filter((id) => !room.players.get(id).bot);
     if (room.hostId === player.id) room.hostId = nextHost(room) || people[0] || null;
-    if (!people.length) {
-      clearTimeout(room.turnTimer);
-      clearTimeout(room.botTimer);
-      rooms.delete(room.code); // only computer players left
-    } else {
-      if (!humanHere(room)) room.emptySince = Date.now();
-      broadcast(room);
-    }
+    // Only computer players left: they wait too
+    if (!people.length && room.phase === 'playing' && !pauseGame()) backToWaiting();
+    if (!humanHere(room)) room.emptySince = Date.now();
+    broadcast(room);
     room = null;
     player = null;
   });

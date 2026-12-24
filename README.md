@@ -14,7 +14,7 @@ Play cards online with friends, with voice and video chat.
 ## What it does
 
 - **Sitting down:** Start a table and share the invite link. Friends type a name once and sit down; the link's preview in a chat says whose table it is and how many are there.
-- **Permanent tables:** "Create a permanent table" gives a table with a name and a link that works for ever. Share it once; anyone who has it opens it and sits straight down, and the home page lists your tables for one-tap joining. The owner is host whenever they sit down (ownership is a key kept in the owner's browser) and can rename the table. There is no database: after a restart the first person to open the link brings the table back, with the last settings their browser saw. Scores of a running game don't survive a restart.
+- **Coming back:** Leave, or close the browser, and the same link or table code brings you back to your seat and points (use the same name). An empty table stays open for 30 minutes.
 - **The table:** A real card table with everyone seated round it. Each played card lies in front of the person who played it, a green edge marks the one currently winning, and a ring round a picture shows whose turn it is.
 - **Playing a card:** Tap (or click) once to select and again to play, or swipe it up to the table. Drag it onto a friend to give it to them (not in Bol Bachan). Your hand sorts itself, and cards you can't play now are dimmed.
 - **Winning a round:** The winning card glows, the cards sweep to the winner and the next round starts by itself. Finished rounds are listed under the table; tap one to see its cards.
@@ -58,7 +58,7 @@ The site is served over HTTPS, which browsers require before they allow mic and 
 
 Notes:
 - Render's free tier sleeps after about 15 minutes with no visitors. The first visit after that takes about 30 seconds to wake it up.
-- Game rooms are kept in memory, so a redeploy or restart ends running games. Permanent tables come back when someone opens their link.
+- Game rooms are kept in memory, so a redeploy or restart ends running games. While a table is open the server visits its own address every 10 minutes (Render sets `RENDER_EXTERNAL_URL`), so it doesn't fall asleep in the middle of an evening.
 - Any host that runs Node.js and supports WebSockets also works (Railway, Fly.io, a VPS).
 
 ## If some players can't hear or see each other

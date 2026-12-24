@@ -104,51 +104,23 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ---------- Sitting down ----------
-// Links read "?room=Sids-Adda-K7QM2XWPA": the table's name, then its code.
 const params = new URLSearchParams(location.search);
-const codeOf = (link) => link.split('-').pop().toUpperCase();
-const invited = (params.get('room') || '').trim();
+const invited = (params.get('room') || '').trim().toUpperCase();
 $('nameInput').value = sessionStorage.getItem('ct-name') || localStorage.getItem('ct-name') || '';
 
-// Permanent tables this browser knows: [{ code, name, key, playerId, settings }], the
-// latest first. key: only for tables created here; it proves who the owner is.
-const Tables = {
-  all() {
-    try {
-      const list = JSON.parse(localStorage.getItem('ct-tables'));
-      return Array.isArray(list) ? list.filter((t) => t?.code) : [];
-    } catch {
-      return [];
-    }
-  },
-  get: (code) => Tables.all().find((t) => t.code === code),
-  save(code, change) {
-    const old = Tables.get(code);
-    const rest = Tables.all().filter((t) => t.code !== code);
-    const list = [{ ...old, code, ...change }, ...rest];
-    // keep every table of my own, and the last 12 others
-    let others = 0;
-    localStorage.setItem('ct-tables', JSON.stringify(list.filter((t) => t.key || ++others <= 12)));
-  },
-  remove: (code) => localStorage.setItem('ct-tables', JSON.stringify(Tables.all().filter((t) => t.code !== code))),
-};
-const tableLink = (name, code) => `${[...(name || '')].filter((ch) => /[\p{L}\p{M}\p{N}\s]/u.test(ch)).join('').trim().replace(/\s+/g, '-')}-${code}`.replace(/^-/, '');
-const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
-
-const friendsThere = (t) => (t.count ? `${plural(t.count, 'friend')} ${t.playing ? 'playing' : 'there'} now` : 'Nobody there yet');
-const lookUp = (link) => fetch(`/table/${encodeURIComponent(link)}`).then((r) => (r.ok ? r.json() : null));
+const lookUp = (code) => fetch(`/table/${encodeURIComponent(code)}`).then((r) => (r.ok ? r.json() : null));
 
 function showInvite() {
   $('lobbyTitle').textContent = 'What should we call you?';
   $('lobbySub').textContent = 'Finding the table…';
   $('sitBtn').textContent = 'Sit down';
   $('lobbyNote').classList.remove('hidden');
-  for (const id of ['codeRow', 'myTables', 'keepRow']) $(id).classList.add('hidden');
+  $('codeRow').classList.add('hidden');
   lookUp(invited)
     .then((t) => {
       if (joined || !$('codeRow').classList.contains('hidden')) return;
       if (!t) return showHome('That table has closed. Ask your friend for a new link, or start your own.');
-      $('lobbySub').textContent = t.permanent ? `${t.name} · ${friendsThere(t).toLowerCase()}` : `${t.host}’s card table · ${plural(t.count, 'friend')} ${t.playing ? 'playing' : 'there'}`;
+      $('lobbySub').textContent = t.count ? `${t.host}’s card table · ${plural(t.count, 'friend')} ${t.playing ? 'playing' : 'there'}` : 'The table is open. Nobody is there right now.';
     })
     .catch(() => {});
 }
@@ -158,46 +130,35 @@ function showHome(error = '') {
   $('game').classList.add('hidden');
   $('lobbyTitle').innerHTML = '<span class="red">♥</span> Card Table';
   $('lobbySub').textContent = 'Play cards with friends, with voice and video.';
-  $('sitBtn').textContent = 'Start a quick table';
-  $('sitBtn').classList.add('gold');
-  $('keepBtn').classList.remove('gold');
-  $('keepBtn').textContent = 'Create a permanent table';
-  $('keepBox').classList.add('hidden');
+  $('sitBtn').textContent = 'Start a new table';
   $('lobbyNote').classList.add('hidden');
-  for (const id of ['codeRow', 'keepRow']) $(id).classList.remove('hidden');
+  $('codeRow').classList.remove('hidden');
   $('lobbyError').textContent = error;
-  showMyTables();
+  offerLastTable();
 }
 
-// My permanent tables: one tap and I'm sitting down.
-function showMyTables() {
-  const list = Tables.all();
-  $('myTables').classList.toggle('hidden', !list.length);
-  $('myTables').innerHTML = list.length ? `<h2>Your tables</h2>${list.map((t) => `<div class="mytable"><button type="button" data-sit="${escapeHtml(t.code)}"><b>${escapeHtml(t.name)}</b><small>${t.key ? 'Yours' : 'Friend’s table'}</small></button><button type="button" class="link" data-forget="${escapeHtml(t.code)}" aria-label="Take ${escapeHtml(t.name)} off this list">✕</button></div>`).join('')}` : '';
-  for (const t of list) {
-    lookUp(t.code).then((x) => {
-      const small = $('myTables').querySelector(`[data-sit="${CSS.escape(t.code)}"] small`);
-      if (x && small) {
-        small.textContent = `${t.key ? 'Yours · ' : ''}${friendsThere(x)}`;
-        small.classList.toggle('live', x.count > 0);
-      }
-    }).catch(() => {});
-  }
+// The table I was at last, if it is still open: its code is filled in, one tap to go back.
+let lastTable = '';
+function offerLastTable() {
+  const code = localStorage.getItem('ct-last');
+  if (!code) return;
+  lookUp(code).then((t) => {
+    if (!t) return localStorage.removeItem('ct-last');
+    if (joined || $('codeInput').value) return;
+    lastTable = code;
+    $('codeInput').value = code;
+    $('codeLabel').textContent = `Your last table is still open${t.count ? ` · ${plural(t.count, 'friend')} there` : ''}`;
+    $('joinBtn').textContent = 'Go back';
+  }).catch(() => {});
 }
-$('myTables').onclick = async (e) => {
-  const b = e.target.closest('button');
-  if (!b) return;
-  if (b.dataset.sit) return join(b.dataset.sit);
-  const t = Tables.get(b.dataset.forget);
-  const yes = await ask(t.key ? `Take “${t.name}” off this list? Its link keeps working, but you won’t be its owner any more.` : `Take “${t.name}” off this list? Its link keeps working.`, 'Take off');
-  if (!yes) return;
-  Tables.remove(t.code);
-  showMyTables();
+$('codeInput').oninput = () => {
+  $('codeLabel').textContent = 'Have a table code or link?';
+  $('joinBtn').textContent = 'Join';
 };
 
-// One place for sitting down: from a link, a code, my list, or a new table (no link).
+// One place for sitting down: from a link, a code, or a new table (no code).
 let sitting = false;
-function join(link, { key, tableName } = {}) {
+function join(code) {
   const name = $('nameInput').value.trim();
   if (!name) {
     $('lobbyError').textContent = 'Please type your name first.';
@@ -210,12 +171,11 @@ function join(link, { key, tableName } = {}) {
   $('lobbyError').textContent = '';
   localStorage.setItem('ct-name', name);
   sessionStorage.setItem('ct-name', name);
-  const mine = link ? Tables.get(codeOf(link)) : null;
-  sit({ link, name, key: key || mine?.key, tableName: tableName || mine?.name }, (res) => {
+  sit(code, name, (res) => {
     sitting = false;
     waitingForServer(false);
     if (res.error) {
-      if (/not found/i.test(res.error)) showHome('No table with that code. Check it, or start your own.');
+      if (/not found/i.test(res.error)) showHome('No open table with that code. Check it, or start your own.');
       else $('lobbyError').textContent = res.error;
       return;
     }
@@ -223,40 +183,28 @@ function join(link, { key, tableName } = {}) {
     $('game').classList.remove('hidden');
     render();
     rtc.start();
-    if (key) toast('Your table is ready. Tap Invite and share the link once: it always works.', 'info');
   });
 }
-function sit({ link, name, key, tableName }, done) {
-  const code = link ? codeOf(link) : null;
-  const known = code ? Tables.get(code) : null;
-  const playerId = code ? sessionStorage.getItem(`ct-player-${code}`) || known?.playerId : null;
-  socket.emit('join', { code: link, name, playerId, key, tableName, settings: known?.settings }, (res) => {
+function sit(code, name, done) {
+  const playerId = code ? sessionStorage.getItem(`ct-player-${code}`) : null;
+  socket.emit('join', { code, name, playerId }, (res) => {
     if (res.ok) {
       sessionStorage.setItem(`ct-player-${res.code}`, res.playerId);
-      if (res.name) Tables.save(res.code, { name: res.name, playerId: res.playerId, ...(key ? { key } : {}) });
+      localStorage.setItem('ct-last', res.code);
       joined = { code: res.code, name };
-      history.replaceState(null, '', `?room=${encodeURIComponent(tableLink(res.name, res.code))}`);
+      history.replaceState(null, '', `?room=${res.code}`);
     }
     done(res);
   });
 }
-// The host's choices and the table's name, kept for the next time it is set up.
-function rememberTable() {
-  if (!joined || !state.table) return;
-  const { game, teams, decks, cards, timer, theme } = state.settings;
-  const now = JSON.stringify([state.table.name, game, teams, decks, cards, timer, theme]);
-  if (joined.saved === now) return;
-  joined.saved = now;
-  Tables.save(state.code, { name: state.table.name, settings: { game, teams, decks, cards, timer, theme } });
-  history.replaceState(null, '', `?room=${encodeURIComponent(tableLink(state.table.name, state.code))}`);
-}
 
 $('lobbyForm').onsubmit = (e) => {
   e.preventDefault();
-  if (document.activeElement === $('tableName')) return $('keepBtn').click();
-  const link = new URLSearchParams(location.search).get('room');
-  if (!link && $('codeInput').value.trim()) return $('joinBtn').click();
-  join(link);
+  const code = new URLSearchParams(location.search).get('room');
+  const typed = $('codeInput').value.trim();
+  // a code typed here counts, one we filled in only when they are in that box
+  if (!code && typed && (typed !== lastTable || document.activeElement === $('codeInput'))) return $('joinBtn').click();
+  join(code?.trim().toUpperCase());
 };
 $('joinBtn').onclick = () => {
   // a whole link may be pasted here too
@@ -266,30 +214,9 @@ $('joinBtn').onclick = () => {
   try {
     if (link) code = decodeURIComponent(link);
   } catch { /* a broken link: try it as it is */ }
-  if (!code) return ($('lobbyError').textContent = 'Paste the link or type the code your friend shared.');
-  join(code);
+  if (!code) return ($('lobbyError').textContent = 'Type the code or paste the link your friend shared.');
+  join(code.toUpperCase());
 };
-$('keepBtn').onclick = () => {
-  const box = $('keepBox');
-  if (box.classList.contains('hidden')) {
-    box.classList.remove('hidden');
-    $('keepBtn').textContent = 'Create it';
-    $('keepBtn').classList.add('gold');
-    $('sitBtn').classList.remove('gold');
-    const me = $('nameInput').value.trim();
-    if (!$('tableName').value && me) $('tableName').value = `${me}’s Adda`.slice(0, 24);
-    $('tableName').focus();
-    $('tableName').select();
-    return;
-  }
-  const tableName = $('tableName').value.trim();
-  if (!tableName) {
-    $('lobbyError').textContent = 'Give your table a name first.';
-    return $('tableName').focus();
-  }
-  join(null, { key: newKey(), tableName });
-};
-
 // Say so when the connection is gone, or slow, instead of taps that do nothing.
 let slowTimer = 0;
 function waitingForServer(on, text = '') {
@@ -311,9 +238,7 @@ socket.on('connect', () => {
   if (!joined) return;
   rtc.reset();
   const { code, name } = joined;
-  const wasPlaying = state && state.phase !== 'waiting';
-  const mine = Tables.get(code);
-  sit({ link: code, name, key: mine?.key, tableName: mine?.name }, (res) => {
+  sit(code, name, (res) => {
     waitingForServer(false);
     if (res.error) {
       joined = null;
@@ -321,7 +246,6 @@ socket.on('connect', () => {
       rtc.stopAll();
       return showHome('That table has closed. Start a new one and share the link again.');
     }
-    if (res.fresh && wasPlaying) toast('The server restarted, so that game is gone. Everyone’s back in a moment: deal again.', 'info');
     rtc.hello();
     rtc.announceMedia();
   });
@@ -331,7 +255,7 @@ socket.on('connect', () => {
 socket.on('moved', async () => {
   joined = null;
   rtc.stopAll();
-  const here = await ask('You opened this table in another window, so this one has stopped. To sit down as a second player, use a private window or another browser.', 'Play here instead', 'Close');
+  const here = await ask('You opened this table in another window, so this one has stopped. To sit down as a second player, open the link in a new tab.', 'Play here instead', 'Close');
   if (here) location.reload();
   else location.href = location.pathname;
 });
@@ -343,6 +267,7 @@ socket.on('error-msg', (m) => {
 });
 socket.on('player-joined', ({ name }) => toast(`${name} joined!`, 'info'));
 socket.on('kicked', async () => {
+  localStorage.removeItem('ct-last');
   await ask('The host removed you from the table.', 'OK', '');
   leave();
 });
@@ -366,7 +291,6 @@ socket.on('state', (s) => {
   state = s;
   turnStart = performance.now() - s.turnAge;
   if (joined) joined.name = playerById(s.you)?.name || joined.name;
-  rememberTable();
   if (pending && (s.phase !== 'playing' || !s.hand.some((c) => c.id === pending.card.id))) pending = null;
   if (selected && !s.hand.some((c) => c.id === selected)) selected = null;
   if (giveTo && (!playerById(giveTo) || s.phase !== 'playing' || !s.hand.length)) giveTo = null;
@@ -480,9 +404,8 @@ function render(animate = false) {
   if (!state || !joined) return;
   $('game').dataset.theme = state.settings.theme;
   $('game').classList.toggle('wait', state.phase === 'waiting');
-  $('roomCode').textContent = state.table?.name || state.code;
-  $('roomCode').classList.toggle('named', !!state.table);
-  document.title = `${state.turnId === state.you ? '● Your turn · ' : ''}${state.table?.name || 'Card Table'}`;
+  $('roomCode').textContent = state.code;
+  document.title = `${state.turnId === state.you ? '● Your turn · ' : ''}Card Table`;
   renderSeats();
   renderStrip();
   renderHand();
@@ -1399,7 +1322,6 @@ $('menuBtn').onclick = () => {
   html += item('log', 'What happened so far');
   html += item('mics', 'Change microphone');
   html += item('rename', 'Change my name');
-  if (state.table?.mine) html += item('rename-table', 'Rename this table', 'Links you already shared keep working');
   if (amHost()) {
     html += '<h3 class="host">Host</h3>';
     html += item('themes', 'Table look', { green: 'Green felt', blue: 'Blue felt', wood: 'Wooden table' }[state.settings.theme]);
@@ -1419,7 +1341,7 @@ function openRules() {
     <li>Tap your own picture to send a reaction. ${state.game.deals ? '' : 'Tap a friend’s picture to give them a card.'}</li>
     <li>Short of players? The host can add up to three computer players 🤖 before dealing.</li>
     <li>The game ends by itself when the cards run out, and games won add up through the evening.</li>
-    ${state.table ? '<li><b>This table is permanent:</b> its link always works. Open it any time and sit down.</li>' : ''}
+    <li><b>Coming back:</b> if you leave, use the same link or the code <b>${state.code}</b> with the same name, and your points are still there. An empty table stays open for 30 minutes.</li>
     <li><b>Host 👑:</b> to hand over, tap a player’s picture and pick <b>Make host</b>. If the host leaves, or is gone for 30 seconds, the next player becomes host.</li></ul>`);
 }
 
@@ -1516,17 +1438,6 @@ const ACTIONS = {
     socket.emit('rename', { name });
     closeSheet();
   },
-  'rename-table': () => {
-    openSheet('Rename this table', `<input id="newTable" maxlength="24" aria-label="Table name" value="${escapeHtml(state.table.name)}"><button class="gold" data-act="save-table">Save</button>`);
-    $('newTable').select();
-    $('newTable').onkeydown = (e) => e.key === 'Enter' && ACTIONS['save-table']();
-  },
-  'save-table': () => {
-    const name = $('newTable').value.trim();
-    if (!name) return;
-    socket.emit('rename-table', { name });
-    closeSheet();
-  },
   themes: openThemes,
   theme: (d) => {
     socket.emit('set-theme', { theme: d.v });
@@ -1534,7 +1445,7 @@ const ACTIONS = {
   },
   refill: () => socket.emit('refill-deck'),
   end: async () => (await ask(state.game.deals ? 'End this game now? The deal being played won’t count.' : 'End this game now? Everyone sees the scoreboard.', 'End game')) && socket.emit('end-match'),
-  leave: async () => (await ask('Leave the table? Your cards go back to the deck.', 'Leave')) && leave(),
+  leave: async () => (await ask(`Leave the table? You can come back with the code ${state.code}. Your points are kept, but the cards in your hand are not.`, 'Leave')) && leave(),
 };
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]');
@@ -1544,10 +1455,10 @@ document.addEventListener('click', (e) => {
 });
 
 $('inviteBtn').onclick = async () => {
-  const link = `${location.origin}${location.pathname}?room=${encodeURIComponent(tableLink(state.table?.name, state.code))}`;
+  const link = `${location.origin}${location.pathname}?room=${state.code}`;
   if (navigator.share && matchMedia('(pointer: coarse)').matches) {
     try {
-      await navigator.share({ title: state.table?.name || 'Card Table', text: state.table ? `Our card table, ${state.table.name}. Keep this link, it always works:` : 'Cards tonight? Join my table:', url: link });
+      await navigator.share({ title: 'Card Table', text: 'Cards tonight? Join my table:', url: link });
       return;
     } catch (e) {
       if (e.name === 'AbortError') return;
@@ -1555,7 +1466,7 @@ $('inviteBtn').onclick = async () => {
   }
   try {
     await navigator.clipboard.writeText(link);
-    toast(state.table ? 'Link copied. Share it once: it always works.' : 'Invite link copied. Send it to your friends!', 'info');
+    toast('Invite link copied. Send it to your friends!', 'info');
   } catch {
     openSheet('Invite link', `<input readonly value="${escapeHtml(link)}" aria-label="Invite link">`).firstElementChild.select();
   }
@@ -1563,10 +1474,6 @@ $('inviteBtn').onclick = async () => {
 
 function leave() {
   socket.emit('leave');
-  if (joined) {
-    sessionStorage.removeItem(`ct-player-${joined.code}`);
-    if (Tables.get(joined.code)) Tables.save(joined.code, { playerId: null });
-  }
   joined = null;
   rtc.stopAll();
   location.href = location.pathname;
