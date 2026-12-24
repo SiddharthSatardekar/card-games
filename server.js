@@ -214,14 +214,14 @@ const GAMES = {
       'The first to win <b>more than half of the rounds</b> wins the game: 7 of 13 with four players in teams. In singles, if nobody gets that far, most rounds wins.',
     ],
   },
-  bolbachan: {
-    name: 'Bol Bachan',
-    short: 'Bol Bachan',
+  kashii: {
+    name: 'Kashii',
+    short: 'Kashii',
     goal: 'point',
     hukum: 'pick',
     bid: true,
     deals: [5, 6, 7, 6],
-    rules: [
+    rules: ({ target, minus }) => [
       'Say your number, then keep your word. The first deal is <b>5 cards</b> each, then 6, then 7, then 6, 5, 6, 7 and so on. The number of cards is also the number of rounds.',
       'Look at your cards. In turn, everyone says <b>how many rounds they will win</b>, from 0 up to the number of cards. The host says first in the first deal, then the next player in the next deal, and so on.',
       'All the numbers added together <b>can\'t equal the number of cards</b>. So the last player can\'t say the number that would make them equal.',
@@ -229,9 +229,12 @@ const GAMES = {
       'Play <b>one card</b> each. The first card sets the suit and you must follow it if you can. If you can\'t, play any card.',
       'The <b>highest Hukum</b> wins the round. With no Hukum on the table, the highest card of the opening suit wins (A high).',
       'Win <b>exactly</b> what you said: <b>10 points for each round</b>. Say 2, win 2 = 20.',
-      'Win more or fewer: <b>lose 2 points for each round</b> you are away from your number. Say 2, win 1 = −2. Say 2, win 4 = −4.',
-      'Say <b>0</b> and win none: <b>5 points</b>. Say 0 and win some: 1 point for each, so 0 never loses points.',
-      'Points add up from deal to deal until the host finishes the game. <b>Most points</b> wins; in teams, partners\' points are added together.',
+      ...(minus
+        ? ['Win more or fewer: <b>lose 2 points for each round</b> you are away from your number. Say 2, win 1 = −2. Say 2, win 4 = −4.',
+          'Say <b>0</b> and win none: <b>5 points</b>. Say 0 and win some: 1 point for each, so 0 never loses points.']
+        : ['Win more or fewer: only <b>1 point for each round you won</b>. Say 2, win 1 = 1. Say 2, win 4 = 4. Points never go below zero.',
+          'Say <b>0</b> and win none: <b>5 points</b>.']),
+      `Points add up from deal to deal. The game ends after the deal in which someone reaches <b>${target} points</b>, and the <b>most points</b> wins. In teams, partners\' points are added together.`,
     ],
   },
 };
@@ -324,7 +327,7 @@ function createRoom() {
     evening: null, // final standings once the host ends the evening
     turnKey: '', // whose turn it is; the turn clock restarts when this changes
     turnSince: Date.now(),
-    settings: { decks: 1, game: 'default', teams: false, cards: 7, theme: 'green', timer: 0 }, // cards: 0 = deal them all; timer: seconds per turn, 0 = off
+    settings: { decks: 1, game: 'default', teams: false, cards: 7, theme: 'green', timer: 0, target: 100, minus: false }, // cards: 0 = deal them all; timer: seconds per turn, 0 = off; Kashii: points to win, and whether a wrong number loses points
     turnIndex: 0,
     log: [],
     emptySince: null,
@@ -610,32 +613,37 @@ function finishGame(room) {
   Object.assign(room, { teamTenCards, teamWins });
 }
 
-// ---------- Games of several deals (Bol Bachan) ----------
-// Exactly the number said: 10 a round, or 5 for a correct 0. Otherwise 2 less for
-// every round away from it, except that 0 never loses points.
-function points(bid, wins) {
+// ---------- Games of several deals (Kashii) ----------
+// Exactly the number said: 10 a round, or 5 for a correct 0. Otherwise 1 for every
+// round won or, if the host chose minus points, 2 less for every round away from the
+// number (0 never loses points).
+function points(bid, wins, minus) {
   if (bid === null) return 0; // was away and never said a number
   if (wins === bid) return bid ? bid * 10 : 5;
-  return bid ? -2 * Math.abs(wins - bid) : wins;
+  return minus && bid ? -2 * Math.abs(wins - bid) : wins;
 }
 
 function finishDeal(room) {
   for (const p of room.players.values()) {
     if (p.waiting || p.sittingOut) p.dealPoints = null;
     else {
-      p.dealPoints = points(p.bid, p.wins || 0);
+      p.dealPoints = points(p.bid, p.wins || 0, room.settings.minus);
       p.points = (p.points || 0) + p.dealPoints;
       addLog(room, `${p.name} said ${p.bid ?? 'nothing'}, won ${p.wins || 0}: ${p.dealPoints} points, ${p.points} in all`);
     }
   }
   room.dealNo += 1;
   showStandings(room, true);
+  // Someone has enough points: the game is won.
+  const { teams, rows } = room.result;
+  if (Math.max(...(teams ? teams.totals : rows.map((x) => x.score ?? 0))) >= room.settings.target) finishMatch(room, true);
 }
 
-// The host is done with this game: whoever has the most points wins it.
-function finishMatch(room) {
+// The target is reached, or the host is done with this game: most points wins it.
+function finishMatch(room, reached = false) {
   room.gameNo += 1;
   showStandings(room, false);
+  room.result.reached = reached; // the last deal counted, so show what it brought
   const names = room.result.winners.map((id) => room.players.get(id).name).join(' + ');
   addLog(room, !names ? `Game ${room.gameNo} is a tie` : `🏆 ${names} won game ${room.gameNo}`);
 }
@@ -681,6 +689,8 @@ function recheck(room) {
   if (!active(p) || !canAct(room, p)) nextTurn(room);
 }
 
+const rulesOf = (room) => (typeof game(room).rules === 'function' ? game(room).rules(room.settings) : game(room).rules);
+
 function publicState(room, viewerId) {
   const me = room.players.get(viewerId);
   const teams = teamsOf(room);
@@ -696,7 +706,7 @@ function publicState(room, viewerId) {
     turnId: playing ? currentTurnId(room) : null,
     turnAge: Date.now() - room.turnSince,
     settings: room.settings,
-    game: { id: room.settings.game, ...game(room), teams: room.settings.teams },
+    game: { id: room.settings.game, ...game(room), rules: rulesOf(room), teams: room.settings.teams },
     step: room.step,
     count: room.count,
     said: saidSoFar(room),
@@ -822,7 +832,8 @@ function botCard(room, p) {
   const cheapest = hand[0];
   const count = (suit) => p.hand.filter((c) => c.suit === suit).length;
   const lead = leadSuit(room);
-  const enough = deals && p.bid !== null && p.wins >= p.bid; // has its number: try not to win more
+  // has its number: try not to win more (once over it, more rounds only hurt with minus points)
+  const enough = deals && p.bid !== null && (room.settings.minus ? p.wins >= p.bid : p.wins === p.bid);
 
   if (!lead) {
     if (enough) return cheapest;
@@ -1216,13 +1227,15 @@ io.on('connection', (socket) => {
   });
 
   // Packs and cards each, between games. cards: 0 = share out the whole deck.
-  on('set-options', ({ decks, cards, timer } = {}) => {
+  on('set-options', ({ decks, cards, timer, target, minus } = {}) => {
     if (!isHost()) return fail('Only the host can change this');
     if (room.phase === 'playing') return fail('End the game first to change this');
     const clamp = (v, lo, hi, old) => (Number.isInteger(v) ? Math.min(Math.max(v, lo), hi) : old);
     room.settings.decks = clamp(decks, 1, 4, room.settings.decks);
     room.settings.cards = clamp(cards, 0, 52, room.settings.cards);
     if (TURN_TIMERS.includes(timer)) room.settings.timer = timer;
+    room.settings.target = clamp(target, 10, 1000, room.settings.target);
+    if (typeof minus === 'boolean') room.settings.minus = minus;
     broadcast(room);
   });
 

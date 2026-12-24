@@ -332,3 +332,10 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .low #center .pillbtn { min-height: 32px; padding: 3px 10px; font-size: 12px; white-space: nowrap; }
 .short #hukum, .low #hukum { font-size: 10px; padding: 3px 7px; min-width: 0; }
 .short #hukum span, .low #hukum span { font-size: 18px; }
+.timerow input { width: 62px; min-height: 34px; padding: 3px 4px; border-radius: 10px; text-align: center; font-size: 16px; font-weight: 800; background: rgba(13,30,21,.85); -moz-appearance: textfield; appearance: textfield; user-select: text; -webkit-user-select: text; }
+.timerow input::-webkit-inner-spin-button, .timerow input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+#center input { pointer-events: auto; }
+/* the game's own choices: one line on a wide table, one under the other on a phone */
+.rows { display: flex; justify-content: center; gap: 8px 22px; }
+.tall .rows { flex-direction: column; } .short #center .rows { display: none; }
+@media (max-width: 900px) and (orientation: portrait) { .rows { flex-direction: column; } }

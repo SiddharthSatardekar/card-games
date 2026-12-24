@@ -283,7 +283,7 @@ let handRows = 1; // tallest hand this game; keeps the table from resizing
 let pending = null; // my card, shown on the table before the server confirms it
 let turnStart = 0;
 let nudged = false;
-let sayN = 1; // the number I'm about to say in Bol Bachan
+let sayN = 1; // the number I'm about to say in Kashii
 const settingUp = () => state.phase === 'playing' && state.step !== 'play'; // before Hukum is picked
 
 socket.on('state', (s) => {
@@ -808,7 +808,7 @@ function nextSay(by) {
   return n >= 0 && n <= state.count ? n : null;
 }
 
-// Before the first round of Rang and Bol Bachan.
+// Before the first round of Rang and Kashii.
 function setupHtml(tp) {
   const bidding = state.step === 'bid';
   if (state.turnId !== state.you) {
@@ -836,17 +836,28 @@ const botRow = () => {
   return `<div class="timerow helpers"><span>Computer players</span>${[0, 1, 2, 3].map((n) => `<button data-act="bots" data-v="${n}" aria-pressed="${n === now}">${n}</button>`).join('')}</div>`;
 };
 const modeRow = () => `<div class="timerow"><span>Play as</span>${[[false, 'Singles'], [true, 'Teams']].map(([on, t]) => `<button data-act="mode" data-v="${on ? 1 : ''}" aria-pressed="${on === state.game.teams}">${t}</button>`).join('')}</div>`;
+// Kashii: points to win, and whether a wrong number loses points.
+const targetRow = () => `<div class="timerow"><span>Points to win</span><button data-act="target" data-by="-10" aria-label="10 fewer" ${state.settings.target <= 10 ? 'disabled' : ''}>−</button><input id="targetInput" type="number" inputmode="numeric" min="10" max="1000" value="${state.settings.target}" aria-label="Points to win"><button data-act="target" data-by="10" aria-label="10 more" ${state.settings.target >= 1000 ? 'disabled' : ''}>+</button></div>`;
+const minusRow = () => `<div class="timerow"><span>Minus points</span>${[[false, 'Off'], [true, 'On']].map(([on, t]) => `<button data-act="minus" data-v="${on ? 1 : ''}" aria-pressed="${on === state.settings.minus}">${t}</button>`).join('')}</div>`;
+document.addEventListener('change', (e) => {
+  if (e.target.id !== 'targetInput') return;
+  const n = Math.round(Number(e.target.value));
+  if (n >= 10 && n <= 1000) return setOptions({ target: n });
+  e.target.value = state.settings.target;
+  toast('Choose a number from 10 to 1000', 'info');
+});
+document.addEventListener('keydown', (e) => e.target.id === 'targetInput' && e.key === 'Enter' && e.target.blur());
 function waitingHtml() {
   const n = readyPlayers().length;
   if (!amHost()) {
-    return `<div class="pill">${escapeHtml(state.game.name)} · ${state.game.teams ? 'teams' : 'singles'}</div><p class="waitline">Waiting for ${escapeHtml(hostName())} to deal…${state.settings.timer ? ` · turn timer ${timerText()}` : ''}</p>`;
+    return `<div class="pill">${escapeHtml(state.game.name)} · ${state.game.teams ? 'teams' : 'singles'}${state.game.deals ? ` · first to ${state.settings.target} points` : ''}</div><p class="waitline">Waiting for ${escapeHtml(hostName())} to deal…${state.settings.timer ? ` · turn timer ${timerText()}` : ''}</p>`;
   }
   const chips = state.games.map((g) => `<button data-act="game" data-id="${g.id}" aria-pressed="${g.id === state.game.id}">${escapeHtml(g.short)}</button>`).join('');
   const odd = state.game.teams && n % 2;
   const line = n < 2 ? 'Invite friends, or <button class="link" data-act="options">add computer players</button>'
     : odd ? `${plural(n, 'player')}: teams need an even number. <button class="link" data-act="options">Add a computer player</button>, choose Singles, or tap someone to let them sit out.`
     : `${plural(n, 'player')}${$('game').classList.contains('short') ? ` · ${state.game.teams ? 'teams' : 'singles'}` : ''}${packs() > 1 ? ` · ${packs()} packs` : ''} · ${plural(cardsEach(), 'card')} each · <button class="link" data-act="options">change</button>`;
-  return `<div class="chips">${chips}</div>${modeRow()}<button class="gold big" data-act="deal" ${n < 2 || odd ? 'disabled' : ''}>Deal cards</button>${botRow()}${timerRow()}<p class="waitline">${line}</p>`;
+  return `<div class="chips">${chips}</div><div class="rows">${modeRow()}${state.game.deals ? targetRow() + minusRow() : ''}</div><button class="gold big" data-act="deal" ${n < 2 || odd ? 'disabled' : ''}>Deal cards</button>${botRow()}${timerRow()}<p class="waitline">${line}</p>`;
 }
 
 // ---------- Scoreboard ----------
@@ -868,14 +879,15 @@ function tonightLine(rows) {
   return `${joinNames(ids)} ${verb(ids, 'leads', 'lead')} the evening by ${top - next === 1 ? 'one game' : plural(top - next, 'game')}`;
 }
 
+const signed = (n) => (n > 0 ? `+${n}` : minus(n));
 // Between two deals: what this deal brought, everyone's points, and what comes next.
 function standingsHtml(r) {
   const next = state.nextDeal;
   const lead = !r.winners.length || r.winners.length === r.rows.filter((x) => x.score !== null).length ? `Level after deal ${r.deal}`
     : `${joinNames(r.winners, r.teams ? ' + ' : ' and ')} ${verb(r.winners, 'leads', 'lead')} after deal ${r.deal}`;
   const sub = [r.teams ? `${plural(Math.max(...r.teams.totals), 'point')} to ${minus(Math.min(...r.teams.totals))}` : '',
+    `First to ${state.settings.target}`,
     `Next: ${plural(next.cards, 'card')} each${next.firstId ? `, ${next.firstId === state.you ? 'you say' : `${nameOf(next.firstId)} says`} first` : ''}`].filter(Boolean).join(' · ');
-  const signed = (n) => (n > 0 ? `+${n}` : minus(n));
   const rows = r.rows.map((x) => `<tr class="${r.winners.includes(x.id) ? 'best' : ''}"><td>${x.team === null ? '' : `<span class="tm t${x.team}"></span>`}${x.id === state.you ? 'You' : escapeHtml(x.name)}</td>
       <td>${x.deal === null ? '–' : signed(x.deal)}${x.deal === null || x.bid === null ? '' : `<small>said ${x.bid}, won ${x.wins}</small>`}</td><td>${x.score === null ? '–' : plural(x.score, 'point')}</td></tr>`).join('');
   return `<div class="score"><h2>${escapeHtml(lead)}</h2><p>${escapeHtml(sub)}</p>
@@ -899,7 +911,7 @@ function renderBoard() {
       : `${joinNames(r.winners)} ${verb(r.winners, 'wins', 'win')} game ${r.no}!`;
     const sub = [r.teams ? `${plural(Math.max(...r.teams.totals), r.goal)} to ${minus(Math.min(...r.teams.totals))}` : '', tonightLine(r.rows)].filter(Boolean).join(' · ');
     const rows = r.rows.map((x) => `<tr class="${r.winners.includes(x.id) ? 'best' : ''}"><td>${x.team === null ? '' : `<span class="tm t${x.team}"></span>`}${x.id === state.you ? 'You' : escapeHtml(x.name)}</td>
-      <td>${x.score === null ? '–' : plural(x.score, r.goal)}</td><td>${dots(x.tonight, r.no)}</td><td>${x.tonight} won</td></tr>`).join('');
+      <td>${x.score === null ? '–' : plural(x.score, r.goal)}${r.reached && x.deal !== null && x.bid !== null ? `<small>last deal ${signed(x.deal)}: said ${x.bid}, won ${x.wins}</small>` : ''}</td><td>${dots(x.tonight, r.no)}</td><td>${x.tonight} won</td></tr>`).join('');
     setHTML(b, `<div class="score"><h2>${escapeHtml(title)}</h2><p>${escapeHtml(sub)}</p>
       <table><thead><tr><th>Player</th><th>This game</th><th>${r.no > 8 ? '' : 'Tonight'}</th><th>${r.no > 8 ? 'Tonight' : ''}</th></tr></thead><tbody>${rows}</tbody></table>
       <div class="actions">${amHost()
@@ -1340,18 +1352,20 @@ function openRules() {
     <li>Tap the deck to draw when it glows. Your hand sorts itself.</li>
     <li>Tap your own picture to send a reaction. ${state.game.deals ? '' : 'Tap a friend’s picture to give them a card.'}</li>
     <li>Short of players? The host can add up to three computer players 🤖 before dealing.</li>
-    <li>The game ends by itself when the cards run out, and games won add up through the evening.</li>
+    <li>${state.game.deals ? 'The host sets the points to win and whether a wrong number loses points' : 'The game ends by itself when the cards run out'}, and games won add up through the evening.</li>
     <li><b>Coming back:</b> if you leave, use the same link or the code <b>${state.code}</b> with the same name, and your points are still there. An empty table stays open for 30 minutes.</li>
     <li><b>Host 👑:</b> to hand over, tap a player’s picture and pick <b>Make host</b>. If the host leaves, or is gone for 30 seconds, the next player becomes host.</li></ul>`);
 }
 
 function openOptions() {
   const draw = () => {
+    if (document.activeElement?.id === 'targetInput' && $('sheetBody').contains(document.activeElement)) return; // still typing
     $('sheetBody').innerHTML = `
       <div class="opt"><span>Packs of cards</span><div class="step"><button data-act="packs" data-by="-1" aria-label="Fewer packs">−</button><output>${state.settings.decks}</output><button data-act="packs" data-by="1" aria-label="More packs">+</button></div></div>
       ${state.game.all || state.game.deals ? `<p class="note">${state.game.deals ? 'This game deals 5, 6, 7, 6, 5… cards by itself.' : 'This game always deals every card.'}</p>` : `<div class="opt"><span>Cards each</span><div class="step"><button data-act="cards" data-by="-1" aria-label="Fewer cards">−</button><output>${state.settings.cards ? cardsEach() : 'All'}</output><button data-act="cards" data-by="1" aria-label="More cards">+</button></div></div>
       <button data-act="cards-all" aria-pressed="${!state.settings.cards}">${state.settings.cards ? 'Deal the whole deck' : 'Deal 7 each instead'}</button>`}
       <div class="opt">${modeRow()}</div>
+      ${state.game.deals ? `<div class="opt">${targetRow()}</div><div class="opt">${minusRow()}</div><p class="note">${state.settings.minus ? 'A wrong number loses 2 points for each round it is off.' : 'A wrong number still gets 1 point for each round won.'}</p>` : ''}
       <div class="opt">${botRow()}</div>
       <div class="timer"><span>Time for each turn</span><div class="chips">${TIMERS.map((t) => `<button data-act="timer" data-v="${t}" aria-pressed="${t === state.settings.timer}">${t || 'Off'}</button>`).join('')}</div>
       <p class="note">${state.settings.timer ? `After ${state.settings.timer} seconds the player’s lowest card is played for them.` : 'No limit: everyone takes the time they need.'}</p></div>
@@ -1378,6 +1392,8 @@ const ACTIONS = {
   packs: (d) => setOptions({ decks: state.settings.decks + Number(d.by) }),
   cards: (d) => setOptions({ cards: Math.max(1, cardsEach() + Number(d.by)) }),
   timer: (d) => setOptions({ timer: Number(d.v) }),
+  target: (d) => setOptions({ target: state.settings.target + Number(d.by) }),
+  minus: (d) => setOptions({ minus: !!d.v }),
   mode: (d) => socket.emit('set-teams', { on: !!d.v }),
   'say-by': (d) => {
     sayN = nextSay(Number(d.by)) ?? sayN;
